@@ -57,7 +57,17 @@
     (subs[p] || new Set()).forEach(function (h) { try { h.ok(snap(p)); } catch (e) { console.error(e); } });
   }
 
+  // Economia de tráfego (cota do Supabase): evita baixar a mesma coleção várias vezes seguidas.
+  var inflight = {};                 // path -> Promise (busca em andamento)
+  var lastFetch = {};                // path -> timestamp da última busca completa
+  var FRESCO_MS = 60000;
   async function fetchPath(p) {
+    if (inflight[p]) return inflight[p];
+    inflight[p] = fetchPathReal(p).then(function (v) { delete inflight[p]; lastFetch[p] = Date.now(); return v; },
+                                        function (e) { delete inflight[p]; throw e; });
+    return inflight[p];
+  }
+  async function fetchPathReal(p) {
     var r;
     if (isUserPath(p)) {
       r = await ok(sb.from('user_docs').select('id,data').eq('owner', p.slice(USER_PREFIX.length)).limit(5000));
@@ -72,6 +82,16 @@
     caches[p] = m;
     emit(p);
   }
+  // Ao reconectar o realtime, só rebusca o que está velho, e só com a aba visível.
+  function refetchVelhos() {
+    Object.keys(subs).forEach(function (p) {
+      if (subs[p].size && Date.now() - (lastFetch[p] || 0) > FRESCO_MS) fetchPath(p).catch(function () {});
+    });
+  }
+  var staleAoVoltar = false;
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && staleAoVoltar) { staleAoVoltar = false; refetchVelhos(); }
+  });
 
   var channel = null;
   function ensureChannel() {
@@ -86,7 +106,7 @@
         apply(USER_PREFIX + row.owner, row.id, pl.eventType, pl.new && pl.new.data);
       })
       .subscribe(function (status) {
-        if (status === 'SUBSCRIBED') Object.keys(subs).forEach(function (p) { if (subs[p].size) fetchPath(p).catch(function () {}); });
+        if (status === 'SUBSCRIBED') { if (document.visibilityState === 'hidden') staleAoVoltar = true; else refetchVelhos(); }
       });
   }
   function apply(p, id, type, data) {
@@ -101,7 +121,11 @@
         var h = { ok: okCb, err: errCb || function () {} };
         (subs[path] = subs[path] || new Set()).add(h);
         ensureChannel();
-        fetchPath(path).catch(function (e) { h.err(e); });
+        if (caches[path] && Date.now() - (lastFetch[path] || 0) < FRESCO_MS) {
+          try { h.ok(snap(path)); } catch (e) { console.error(e); }   // dados recentes em memória: não baixa de novo
+        } else {
+          fetchPath(path).catch(function (e) { h.err(e); });
+        }
         return function () { subs[path].delete(h); };
       },
       doc: function (id) { return docRef(path, id); }
