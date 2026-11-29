@@ -265,8 +265,41 @@
     var a = new Uint8Array(16); crypto.getRandomValues(a);
     return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
   }
+  /* Envio de arquivos: só o e-mail da supervisão (a regra de verdade está no banco, 11_upload_somente_supervisao.sql)
+     e otimização automática antes de subir, para poupar a cota do Supabase. */
+  var UPLOAD_EMAILS = ['sherocha03@gmail.com'];
+  var OPT = { imgMax: 1600, imgQ: 0.8, imgKeep: 300 * 1024, videoMax: 30 * 1024 * 1024, fileMax: 15 * 1024 * 1024 };
+  function podeEnviar() { return !!ME && UPLOAD_EMAILS.indexOf(String(ME.email || '').trim().toLowerCase()) > -1; }
+  function mb(n) { return (n / 1048576).toFixed(0) + ' MB'; }
+  async function otimizar(file) {
+    var t = file.type || '', n = (file.name || '').toLowerCase();
+    var img = /^image\//.test(t) || /\.(jpe?g|png|webp)$/.test(n);
+    if (/gif|svg/.test(t) || /\.(gif|svg)$/.test(n)) return file;
+    if (img) {
+      try {
+        var bm = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        var r = Math.min(1, OPT.imgMax / Math.max(bm.width, bm.height));
+        if (r === 1 && /jpe?g/.test(t) && file.size <= OPT.imgKeep) return file;
+        var c = document.createElement('canvas');
+        c.width = Math.round(bm.width * r); c.height = Math.round(bm.height * r);
+        var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bm, 0, 0, c.width, c.height);
+        var b = await new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', OPT.imgQ); });
+        if (b && (b.size < file.size || r < 1 || !/jpe?g/.test(t))) return new File([b], 'foto.jpg', { type: 'image/jpeg' });
+      } catch (e) { /* segue com o original */ }
+      return file;
+    }
+    var vid = /^video\//.test(t) || /\.(mp4|mov|m4v|webm)$/.test(n);
+    var lim = vid ? OPT.videoMax : OPT.fileMax;
+    if (file.size > lim) {
+      var e2 = new Error((vid ? 'Vídeo' : 'Arquivo') + ' de ' + mb(file.size) + ' passa do limite de ' + mb(lim) + '. Comprima antes de enviar.');
+      e2.code = 'invalid_argument'; throw e2;
+    }
+    return file;
+  }
   var assetsApi = {
     upload: async function (file) {
+      if (!podeEnviar()) { var eg = new Error('Somente a supervisão envia arquivos'); eg.code = 'not_granted'; throw eg; }
+      file = await otimizar(file);
       var id = rid(), name = id + '.' + ext(file);
       var r = await sb.storage.from(BUCKET).upload(name, file, { contentType: file.type || undefined, cacheControl: '31536000', upsert: false });
       if (r.error) { var e = new Error(r.error.message); e.code = /exceed|too large|size/i.test(r.error.message) ? 'quota_exceeded' : 'unavailable'; throw e; }
