@@ -7,5 +7,5 @@ window.PAINEL_CONFIG = {
   BUCKET: 'midia',
   // Cota do Supabase: enquanto true, o envio de fotos/vídeos para a galeria fica desativado (e a geração automática de miniaturas pausa).
   // Para reativar, troque por false.
-  UPLOAD_GALERIA_BLOQUEADO: true
+  UPLOAD_GALERIA_BLOQUEADO: false
 };
