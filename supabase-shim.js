@@ -61,6 +61,9 @@
     var r;
     if (isUserPath(p)) {
       r = await ok(sb.from('user_docs').select('id,data').eq('owner', p.slice(USER_PREFIX.length)).limit(5000));
+    } else if (p === 'agendamentos' && !ME) {
+      // sem login: só a versão pública (sem contato nem observações), ver 10_agenda_publica.sql
+      r = await ok(sb.rpc('agenda_publica'));
     } else {
       r = await ok(sb.from('docs').select('id,data').eq('path', p).limit(5000));
     }
