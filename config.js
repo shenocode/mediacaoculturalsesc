@@ -4,5 +4,8 @@
 window.PAINEL_CONFIG = {
   SUPABASE_URL: 'https://bokdpzexxnkkireapnza.supabase.co',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJva2RwemV4eG5ra2lyZWFwbnphIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMyOTMzMTQsImV4cCI6MjEwODg2OTMxNH0.uW0edslV3XNzoumaDCNbb8ii3Gz4buIA61bAqvxPDDk',
-  BUCKET: 'midia'
+  BUCKET: 'midia',
+  // Cota do Supabase: enquanto true, o envio de fotos/vídeos para a galeria fica desativado (e a geração automática de miniaturas pausa).
+  // Para reativar, troque por false.
+  UPLOAD_GALERIA_BLOQUEADO: false
 };

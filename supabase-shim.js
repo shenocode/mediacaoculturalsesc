@@ -57,10 +57,23 @@
     (subs[p] || new Set()).forEach(function (h) { try { h.ok(snap(p)); } catch (e) { console.error(e); } });
   }
 
+  // Economia de tráfego (cota do Supabase): evita baixar a mesma coleção várias vezes seguidas.
+  var inflight = {};                 // path -> Promise (busca em andamento)
+  var lastFetch = {};                // path -> timestamp da última busca completa
+  var FRESCO_MS = 60000;
   async function fetchPath(p) {
+    if (inflight[p]) return inflight[p];
+    inflight[p] = fetchPathReal(p).then(function (v) { delete inflight[p]; lastFetch[p] = Date.now(); return v; },
+                                        function (e) { delete inflight[p]; throw e; });
+    return inflight[p];
+  }
+  async function fetchPathReal(p) {
     var r;
     if (isUserPath(p)) {
       r = await ok(sb.from('user_docs').select('id,data').eq('owner', p.slice(USER_PREFIX.length)).limit(5000));
+    } else if (p === 'agendamentos' && !ME) {
+      // sem login: só a versão pública (sem contato nem observações), ver 10_agenda_publica.sql
+      r = await ok(sb.rpc('agenda_publica'));
     } else {
       r = await ok(sb.from('docs').select('id,data').eq('path', p).limit(5000));
     }
@@ -69,6 +82,16 @@
     caches[p] = m;
     emit(p);
   }
+  // Ao reconectar o realtime, só rebusca o que está velho, e só com a aba visível.
+  function refetchVelhos() {
+    Object.keys(subs).forEach(function (p) {
+      if (subs[p].size && Date.now() - (lastFetch[p] || 0) > FRESCO_MS) fetchPath(p).catch(function () {});
+    });
+  }
+  var staleAoVoltar = false;
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && staleAoVoltar) { staleAoVoltar = false; refetchVelhos(); }
+  });
 
   var channel = null;
   function ensureChannel() {
@@ -83,7 +106,7 @@
         apply(USER_PREFIX + row.owner, row.id, pl.eventType, pl.new && pl.new.data);
       })
       .subscribe(function (status) {
-        if (status === 'SUBSCRIBED') Object.keys(subs).forEach(function (p) { if (subs[p].size) fetchPath(p).catch(function () {}); });
+        if (status === 'SUBSCRIBED') { if (document.visibilityState === 'hidden') staleAoVoltar = true; else refetchVelhos(); }
       });
   }
   function apply(p, id, type, data) {
@@ -98,7 +121,11 @@
         var h = { ok: okCb, err: errCb || function () {} };
         (subs[path] = subs[path] || new Set()).add(h);
         ensureChannel();
-        fetchPath(path).catch(function (e) { h.err(e); });
+        if (caches[path] && Date.now() - (lastFetch[path] || 0) < FRESCO_MS) {
+          try { h.ok(snap(path)); } catch (e) { console.error(e); }   // dados recentes em memória: não baixa de novo
+        } else {
+          fetchPath(path).catch(function (e) { h.err(e); });
+        }
         return function () { subs[path].delete(h); };
       },
       doc: function (id) { return docRef(path, id); }
@@ -238,8 +265,41 @@
     var a = new Uint8Array(16); crypto.getRandomValues(a);
     return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
   }
+  /* Envio de arquivos: só o e-mail da supervisão (a regra de verdade está no banco, 11_upload_somente_supervisao.sql)
+     e otimização automática antes de subir, para poupar a cota do Supabase. */
+  var UPLOAD_EMAILS = ['sherocha03@gmail.com'];
+  var OPT = { imgMax: 1600, imgQ: 0.8, imgKeep: 300 * 1024, videoMax: 30 * 1024 * 1024, fileMax: 15 * 1024 * 1024 };
+  function podeEnviar() { return !!ME && UPLOAD_EMAILS.indexOf(String(ME.email || '').trim().toLowerCase()) > -1; }
+  function mb(n) { return (n / 1048576).toFixed(0) + ' MB'; }
+  async function otimizar(file) {
+    var t = file.type || '', n = (file.name || '').toLowerCase();
+    var img = /^image\//.test(t) || /\.(jpe?g|png|webp)$/.test(n);
+    if (/gif|svg/.test(t) || /\.(gif|svg)$/.test(n)) return file;
+    if (img) {
+      try {
+        var bm = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        var r = Math.min(1, OPT.imgMax / Math.max(bm.width, bm.height));
+        if (r === 1 && /jpe?g/.test(t) && file.size <= OPT.imgKeep) return file;
+        var c = document.createElement('canvas');
+        c.width = Math.round(bm.width * r); c.height = Math.round(bm.height * r);
+        var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bm, 0, 0, c.width, c.height);
+        var b = await new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', OPT.imgQ); });
+        if (b && (b.size < file.size || r < 1 || !/jpe?g/.test(t))) return new File([b], 'foto.jpg', { type: 'image/jpeg' });
+      } catch (e) { /* segue com o original */ }
+      return file;
+    }
+    var vid = /^video\//.test(t) || /\.(mp4|mov|m4v|webm)$/.test(n);
+    var lim = vid ? OPT.videoMax : OPT.fileMax;
+    if (file.size > lim) {
+      var e2 = new Error((vid ? 'Vídeo' : 'Arquivo') + ' de ' + mb(file.size) + ' passa do limite de ' + mb(lim) + '. Comprima antes de enviar.');
+      e2.code = 'invalid_argument'; throw e2;
+    }
+    return file;
+  }
   var assetsApi = {
     upload: async function (file) {
+      if (!podeEnviar()) { var eg = new Error('Somente a supervisão envia arquivos'); eg.code = 'not_granted'; throw eg; }
+      file = await otimizar(file);
       var id = rid(), name = id + '.' + ext(file);
       var r = await sb.storage.from(BUCKET).upload(name, file, { contentType: file.type || undefined, cacheControl: '31536000', upsert: false });
       if (r.error) { var e = new Error(r.error.message); e.code = /exceed|too large|size/i.test(r.error.message) ? 'quota_exceeded' : 'unavailable'; throw e; }
