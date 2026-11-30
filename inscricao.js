@@ -1,0 +1,775 @@
+/* Inscrição pública do Encontro Letras & Filetes e a área da supervisão em Gestão. */
+(function () {
+  'use strict';
+  var API = {};
+  var PUB = null;
+  var ULTIMO = null;
+  var FILTRO = '';
+  var BUSCA = '';
+  var OCULTAR = true;
+  var esperandoCfg = false;
+  var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  var SEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function avisar(m) {
+    if (API.toast) return API.toast(m);
+    var t = document.getElementById('toast');
+    if (!t) return;
+    t.textContent = m;
+    t.style.display = 'block';
+    clearTimeout(avisar.h);
+    avisar.h = setTimeout(function () { t.style.display = 'none'; }, 3400);
+  }
+  function msgErro(er, fb) {
+    var m = String(er && er.message || '');
+    if (m && m.length < 220 && !/schema cache|function|permission|row-level|jwt/i.test(m)) return m;
+    return fb;
+  }
+  function digitos(s) { return String(s || '').replace(/\D/g, '').slice(0, 13); }
+  function whatsTxt(d) {
+    d = digitos(d);
+    if (d.length === 13 && d.slice(0, 2) === '55') d = d.slice(2);
+    if (d.length === 11) return d.slice(0, 2) + ' ' + d.slice(2, 7) + '-' + d.slice(7);
+    if (d.length === 10) return d.slice(0, 2) + ' ' + d.slice(2, 6) + '-' + d.slice(6);
+    return d;
+  }
+  function whatsHref(d) {
+    d = digitos(d);
+    if (d.length === 10 || d.length === 11) d = '55' + d;
+    return 'https://wa.me/' + d;
+  }
+  function horaBr(h) {
+    var m = String(h || '').match(/^(\d{1,2}):(\d{2})/);
+    if (!m) return String(h || '');
+    return String(+m[1]) + 'h' + (m[2] === '00' ? '' : m[2]);
+  }
+  function faixa(a, b) { return horaBr(a) + ' às ' + horaBr(b); }
+  function dataObj(iso) { return new Date(String(iso || '') + 'T12:00:00'); }
+  function dataLonga(iso) {
+    var d = dataObj(iso);
+    if (isNaN(+d) || !iso) return '';
+    return SEM[d.getDay()] + ', ' + d.getDate() + ' de ' + MESES[d.getMonth()];
+  }
+  function dataCurta(iso) {
+    var p = String(iso || '').split('-');
+    if (p.length < 3) return '';
+    return p[2] + '/' + p[1] + '/' + p[0];
+  }
+  function isoAdd(iso, n) {
+    var d = dataObj(iso);
+    d.setDate(d.getDate() + n);
+    var m = String(d.getMonth() + 1).padStart(2, '0');
+    var day = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + m + '-' + day;
+  }
+  function nid(p) { return p + Math.random().toString(36).slice(2, 8); }
+  function cfgBase() {
+    var c = API.cfg ? API.cfg() : null;
+    return {
+      titulo: (c && c.titulo) || 'Inscrição Mediação + Oficina',
+      subtitulo: (c && c.subtitulo) || 'exposição Letras&Filetes',
+      intro: (c && c.intro) || 'Inscrição para o encontro. Escolha um dia e um horário.',
+      aberta: !c || c.aberta !== false,
+      email: (c && c.email) || 'sherocha03@gmail.com',
+      whats: digitos((c && c.whats) || '19976030128') || '19976030128',
+      banner: (c && c.banner) || '',
+      sessoes: (c && Array.isArray(c.sessoes)) ? c.sessoes : [],
+      perguntas: (c && Array.isArray(c.perguntas)) ? c.perguntas : []
+    };
+  }
+  function opcoesDe(p) {
+    if (Array.isArray(p.opcoes)) return p.opcoes.map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+    return String(p.opcoes || '').split(/\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+  function acompDe(i) { return Array.isArray(i && i.acompanhantes) ? i.acompanhantes : []; }
+  function pessoasDe(i) { return 1 + acompDe(i).length; }
+  function lotado(s) { return !!(s && s.vagas > 0 && s.usadas >= s.vagas); }
+  function linkPublico() { return location.origin + location.pathname + '?inscricao=1'; }
+
+  function textoPrivacidade() {
+    return '<h3>Política de privacidade — LGPD</h3>' +
+      '<p>O Educativo do Sesc Piracicaba, na mediação cultural da exposição Letras &amp; Filetes, é quem trata estes dados. A inscrição é voluntária. A base é o seu consentimento.</p>' +
+      '<p>Coletamos o nome completo, o e-mail, a idade, o WhatsApp, o dia e o horário escolhidos e, se você incluir outras pessoas, o nome e a idade de cada uma. Se houver menor de 18 anos, também o nome do responsável legal. Guardamos a data e a hora em que a autorização foi marcada.</p>' +
+      '<p>A finalidade é organizar esta atividade (mediação + oficina), montar a lista da recepção e falar com você sobre o encontro: confirmação, mudança de horário ou cancelamento. O uso é interno do Educativo. O formulário público não mostra as outras inscrições. Os dados não são vendidos.</p>' +
+      '<p>A lista completa fica com a supervisão, dentro do sistema. A folha impressa da recepção traz só o nome e o horário. O comprovante que você salva no celular traz o seu nome, o horário e o WhatsApp do Educativo para dúvidas.</p>' +
+      '<p>Os dados ficam guardados enquanto a atividade estiver em cartaz e pelo prazo da prestação de contas do educativo. Depois disso, a supervisão exclui a lista. Você pode pedir acesso, correção, exclusão ou retirar o consentimento pelo WhatsApp informado no formulário.</p>' +
+      '<p>Quando a inscrição inclui criança ou adolescente, a Lei Geral de Proteção de Dados pede autorização destacada de um dos pais ou do responsável legal. Nesse caso o formulário pede o nome dessa pessoa e uma autorização própria.</p>' +
+      '<p>O envio só segue depois que você marca que leu este texto e autoriza o uso dos dados para essa finalidade.</p>';
+  }
+  function abrirPrivacidade() {
+    var box = document.getElementById('ins-lgpd');
+    if (box) { box.hidden = false; return; }
+    var hold = document.createElement('div');
+    hold.id = 'ins-lgpd';
+    hold.className = 'mb';
+    hold.innerHTML = '<div class=mc style="display:block;padding:16px;max-width:640px"><button type=button class=mx data-insact=fechar-privacidade aria-label="Fechar">✕</button>' + textoPrivacidade() + '<p><button type=button class="btn g" data-insact=fechar-privacidade>Fechar</button></p></div>';
+    document.body.appendChild(hold);
+  }
+
+  function horaHTML(cfg, dia) {
+    var lista = (cfg.sessoes || []).filter(function (s) { return s.data === dia; });
+    if (!dia) return '<p class=mut>Escolha o dia para ver os horários.</p>';
+    if (!lista.length) return '<p class=mut>Não há horário neste dia.</p>';
+    return lista.map(function (s) {
+      var cheio = lotado(s);
+      var tema = String(s.tema || '').trim();
+      var extra = tema ? ' — ' + tema : '';
+      var vaga = s.vagas > 0 ? (cheio ? ' · lotado' : ' · restam ' + (s.vagas - s.usadas)) : '';
+      return '<label class=chk' + (cheio ? ' style="opacity:.55"' : '') + '><input type=radio name=sessao value="' + esc(s.id) + '"' + (cheio ? ' disabled' : '') + '> <span>' + esc(faixa(s.inicio, s.fim) + extra + vaga) + '</span></label>';
+    }).join('');
+  }
+  function diasHTML(cfg) {
+    var dias = [];
+    (cfg.sessoes || []).forEach(function (s) {
+      if (s.data && dias.indexOf(s.data) < 0) dias.push(s.data);
+    });
+    dias.sort();
+    if (!dias.length) return '<p class=mut>As datas ainda não foram publicadas.</p>';
+    return '<label>Dia<select name=dia required><option value="">Escolha o dia</option>' + dias.map(function (d) {
+      return '<option value="' + esc(d) + '">' + esc(dataLonga(d)) + '</option>';
+    }).join('') + '</select></label><div class=inshor id=ins-horas><p class=mut>Escolha o dia para ver os horários.</p></div>';
+  }
+  function perguntasHTML(cfg) {
+    return (cfg.perguntas || []).map(function (p) {
+      if (!p || !p.rotulo || !p.id) return '';
+      var req = p.obrig ? ' required' : '';
+      var marca = p.obrig ? ' *' : '';
+      if (p.tipo === 'textarea') return '<label>' + esc(p.rotulo + marca) + '<textarea data-resp="' + esc(p.id) + '" rows=3' + req + '></textarea></label>';
+      if (p.tipo === 'select') {
+        var ops = opcoesDe(p).map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('');
+        return '<label>' + esc(p.rotulo + marca) + '<select data-resp="' + esc(p.id) + '"' + req + '><option value="">Escolha</option>' + ops + '</select></label>';
+      }
+      var tipo = p.tipo === 'number' ? 'number' : 'text';
+      return '<label>' + esc(p.rotulo + marca) + '<input data-resp="' + esc(p.id) + '" type=' + tipo + req + '></label>';
+    }).join('');
+  }
+  function acompLinha() {
+    return '<div class=insduo data-acomp><label>Nome completo<input data-k=nome autocomplete=name></label><label>Idade<input data-k=idade type=number min=1 max=120 inputmode=numeric></label><button type=button class="btn g" data-insact=tirar-acomp>Tirar</button></div>';
+  }
+  function pintarPublico() {
+    var hold = document.getElementById('inscricao-pub');
+    if (!hold || !PUB) return;
+    var w = whatsTxt(PUB.whats || '19976030128');
+    var href = whatsHref(PUB.whats || '19976030128');
+    var ban = /^https?:\/\//.test(PUB.banner || '') ? '<img class=insban src="' + esc(PUB.banner) + '" alt="">' : '';
+    if (PUB.aberta === false) {
+      hold.innerHTML = '<section class="card vpub">' + ban + '<h2>' + esc(PUB.titulo || 'Inscrição Mediação + Oficina') + '</h2>' + (PUB.subtitulo ? '<p class=d>' + esc(PUB.subtitulo) + '</p>' : '') + '<p>As inscrições estão encerradas.</p><p>Dúvidas no WhatsApp <a href="' + esc(href) + '" target=_blank rel=noopener>' + esc(w) + '</a>.</p></section>';
+      return;
+    }
+    hold.innerHTML = '<section class="card vpub">' + ban +
+      '<h2>' + esc(PUB.titulo || 'Inscrição Mediação + Oficina') + '</h2>' +
+      (PUB.subtitulo ? '<p class=d>' + esc(PUB.subtitulo) + '</p>' : '') +
+      (PUB.intro ? '<p>' + esc(PUB.intro) + '</p>' : '') +
+      '<form id=inspub novalidate>' +
+      '<label>Nome completo<input name=nome required autocomplete=name></label>' +
+      '<label>E-mail<input name=email type=email required autocomplete=email inputmode=email></label>' +
+      '<label>Idade<input name=idade type=number min=1 max=120 required inputmode=numeric></label>' +
+      '<label>WhatsApp<input name=whats type=tel required autocomplete=tel inputmode=tel placeholder="(19) 99999-9999"></label>' +
+      '<div class=insblk><b>Outras pessoas no mesmo horário</b><p class=mut>Cada uma entra com nome completo e idade. Dá para incluir até 5.</p><div id=ins-acomp></div><p><button type=button class="btn g" data-insact=mais-acomp>Incluir outra pessoa</button></p></div>' +
+      diasHTML(PUB) +
+      perguntasHTML(PUB) +
+      '<div class=insblk id=ins-menor hidden><b>Menor de 18 anos</b><p class=mut>A lei pede autorização de um responsável quando a inscrição inclui criança ou adolescente.</p><label>Nome do responsável legal<input name=responsavel autocomplete=name></label><label class=chk><input type=checkbox name=respOk> Sou o responsável legal e autorizo o tratamento dos dados de quem tem menos de 18 anos, só para esta atividade.</label></div>' +
+      '<div class=insfoot><label class=chk><input type=checkbox name=lgpd required> Li a política de privacidade e autorizo o uso destes dados pelo Educativo do Sesc, só para esta atividade.</label><button type=button class="btn g" data-insact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Confirmar inscrição</button></div>' +
+      '</form><p class=mut>Dúvidas no WhatsApp <a href="' + esc(href) + '" target=_blank rel=noopener>' + esc(w) + '</a>.</p></section>';
+  }
+  function syncMenor(f) {
+    if (!f) return;
+    var box = document.getElementById('ins-menor');
+    if (!box) return;
+    var menor = +f.idade.value > 0 && +f.idade.value < 18;
+    f.querySelectorAll('[data-acomp] [data-k=idade]').forEach(function (el) {
+      if (+el.value > 0 && +el.value < 18) menor = true;
+    });
+    box.hidden = !menor;
+  }
+  function confirmou(r) {
+    var hold = document.getElementById('inscricao-pub');
+    if (!hold) return;
+    ULTIMO = r;
+    var canvas = comprovante(r);
+    var img = canvas.toDataURL('image/png');
+    var w = whatsTxt(r.whats || (PUB && PUB.whats) || '19976030128');
+    var href = whatsHref(r.whats || (PUB && PUB.whats) || '19976030128');
+    var acomp = (r.acompanhantes || []).map(function (a) { return esc(a.nome); }).join(', ');
+    hold.innerHTML = '<section class="card vpub"><h2>Inscrição confirmada</h2><p>A vaga de <b>' + esc(r.nome) + '</b> está garantida em <b>' + esc(dataLonga(r.data)) + '</b>, <b>' + esc(faixa(r.inicio, r.fim)) + '</b>' + (r.tema ? ' — ' + esc(r.tema) : '') + '.</p>' +
+      (acomp ? '<p>Também entram: ' + acomp + '.</p>' : '') +
+      '<p>Protocolo <b>' + esc(r.protocolo) + '</b>.</p>' +
+      '<p>Dúvidas no WhatsApp <a href="' + esc(href) + '" target=_blank rel=noopener>' + esc(w) + '</a>.</p>' +
+      '<img class=inscomp src="' + img + '" alt="Comprovante de inscrição">' +
+      '<p><button type=button class=btn data-insact=salvar-comprovante>Salvar comprovante</button></p>' +
+      '<p class=mut>No celular, o botão abre a opção de salvar a imagem na galeria. No computador, o arquivo vai para a pasta de downloads. A imagem acima também pode ser salva com um toque longo.</p>' +
+      '<p><button type=button class="btn g" data-insact=outra>Fazer outra inscrição</button></p></section>';
+  }
+  function linhas(ctx, texto, max) {
+    var out = [], cur = '';
+    String(texto || '').split(' ').forEach(function (w) {
+      var t = cur ? cur + ' ' + w : w;
+      if (ctx.measureText(t).width > max && cur) { out.push(cur); cur = w; }
+      else cur = t;
+    });
+    if (cur) out.push(cur);
+    return out.length ? out : [''];
+  }
+  function comprovante(r) {
+    var w = 900, pad = 56;
+    var c = document.createElement('canvas');
+    c.width = w;
+    var ctx = c.getContext('2d');
+    ctx.font = '700 28px Nunito, sans-serif';
+    var blocos = [];
+    blocos.push({ t: r.titulo || 'Inscrição Mediação + Oficina', f: '400 46px Bevan, Georgia, serif', c: '#2d2e5f', gap: 18 });
+    if (r.subtitulo) blocos.push({ t: r.subtitulo, f: '800 26px Nunito, sans-serif', c: '#c4301b', gap: 28 });
+    blocos.push({ t: 'Inscrição confirmada', f: '800 32px Nunito, sans-serif', c: '#2d2e5f', gap: 22 });
+    blocos.push({ t: r.nome || '', f: '800 36px Nunito, sans-serif', c: '#23243f', gap: 12 });
+    blocos.push({ t: dataLonga(r.data), f: '700 28px Nunito, sans-serif', c: '#23243f', gap: 8 });
+    blocos.push({ t: faixa(r.inicio, r.fim) + (r.tema ? ' — ' + r.tema : ''), f: '700 28px Nunito, sans-serif', c: '#23243f', gap: 18 });
+    (r.acompanhantes || []).forEach(function (a, i) {
+      blocos.push({ t: (i ? '' : 'Também entram: ') + a.nome, f: '700 26px Nunito, sans-serif', c: '#23243f', gap: 8 });
+    });
+    blocos.push({ t: 'Protocolo ' + (r.protocolo || ''), f: '800 24px Nunito, sans-serif', c: '#6b6c85', gap: 28 });
+    blocos.push({ t: 'Dúvidas no WhatsApp ' + whatsTxt(r.whats || '19976030128'), f: '800 28px Nunito, sans-serif', c: '#2d2e5f', gap: 16 });
+    blocos.push({ t: 'Sesc Piracicaba · Educativo', f: '700 22px Nunito, sans-serif', c: '#6b6c85', gap: 8 });
+    var y = 78;
+    blocos.forEach(function (b) {
+      ctx.font = b.f;
+      y += linhas(ctx, b.t, w - pad * 2).length * 40 + b.gap;
+    });
+    c.height = y + 36;
+    ctx.fillStyle = '#faf6ec';
+    ctx.fillRect(0, 0, w, c.height);
+    ctx.fillStyle = '#2d2e5f';
+    ctx.fillRect(0, 0, w, 18);
+    ctx.fillStyle = '#c4301b';
+    ctx.fillRect(0, 18, w, 8);
+    ctx.fillStyle = '#ebb819';
+    ctx.fillRect(0, 26, w, 6);
+    y = 78;
+    blocos.forEach(function (b) {
+      ctx.font = b.f;
+      ctx.fillStyle = b.c;
+      linhas(ctx, b.t, w - pad * 2).forEach(function (ln) { ctx.fillText(ln, pad, y); y += 40; });
+      y += b.gap;
+    });
+    return c;
+  }
+  async function salvarComprovante() {
+    if (!ULTIMO) return;
+    var canvas = comprovante(ULTIMO);
+    var blob = await new Promise(function (ok) { canvas.toBlob(ok, 'image/png'); });
+    if (!blob) return avisar('Não foi possível gerar o comprovante.');
+    var file = new File([blob], 'comprovante-letras-filetes.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Comprovante de inscrição' }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2500);
+  }
+  async function bootPublico() {
+    var hold = document.getElementById('inscricao-pub');
+    if (!hold) return;
+    if (!window.painelInscricaoPublica) {
+      hold.innerHTML = '<section class="card vpub"><h2>Inscrição</h2><p>Atualize a página para abrir o formulário.</p></section>';
+      return;
+    }
+    hold.innerHTML = '<section class="card vpub"><p class=mut>Carregando inscrição…</p></section>';
+    try { PUB = await window.painelInscricaoPublica(); }
+    catch (e) {
+      hold.innerHTML = '<section class="card vpub"><h2>Inscrição Mediação + Oficina</h2><p class=d>exposição Letras&Filetes</p><div class=warn>O formulário ainda não está ativo. A supervisão precisa rodar a atualização do banco.</div></section>';
+      return;
+    }
+    pintarPublico();
+  }
+  async function enviarPublico(f) {
+    syncMenor(f);
+    var acomp = [];
+    f.querySelectorAll('[data-acomp]').forEach(function (row) {
+      var nome = row.querySelector('[data-k=nome]').value.trim();
+      var idade = row.querySelector('[data-k=idade]').value.trim();
+      if (nome || idade) acomp.push({ nome: nome, idade: idade });
+    });
+    var respostas = [];
+    f.querySelectorAll('[data-resp]').forEach(function (el) {
+      respostas.push({ id: el.getAttribute('data-resp'), valor: String(el.value || '').trim() });
+    });
+    var escolhido = f.querySelector('input[name=sessao]:checked');
+    var body = {
+      nome: f.nome.value.trim(),
+      email: f.email.value.trim(),
+      idade: f.idade.value.trim(),
+      whats: f.whats.value.trim(),
+      sessao: escolhido ? escolhido.value : '',
+      acompanhantes: acomp,
+      respostas: respostas,
+      lgpd: !!(f.lgpd && f.lgpd.checked),
+      responsavel: f.responsavel ? f.responsavel.value.trim() : '',
+      respOk: !!(f.respOk && f.respOk.checked)
+    };
+    if (body.nome.length < 5 || body.nome.indexOf(' ') < 0) return avisar('Informe o nome completo.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email)) return avisar('Informe um e-mail válido.');
+    if (!(+body.idade >= 1 && +body.idade <= 120)) return avisar('Informe a idade.');
+    if (digitos(body.whats).length < 10) return avisar('Informe o WhatsApp com DDD.');
+    if (!body.sessao) return avisar('Escolha um dia e um horário.');
+    if (acomp.length > 5) return avisar('Dá para incluir até 5 acompanhantes.');
+    if (acomp.some(function (a) { return a.nome.length < 5 || a.nome.indexOf(' ') < 0 || !(+a.idade >= 1 && +a.idade <= 120); })) return avisar('Cada acompanhante precisa de nome completo e idade.');
+    if (!body.lgpd) return avisar('Leia a política de privacidade e marque a autorização.');
+    var menor = +body.idade < 18 || acomp.some(function (a) { return +a.idade > 0 && +a.idade < 18; });
+    if (menor && (body.responsavel.length < 5 || body.responsavel.indexOf(' ') < 0 || !body.respOk)) return avisar('Informe o responsável legal e autorize o tratamento dos dados de menor de 18 anos.');
+    var bt = f.querySelector('[type=submit]');
+    if (bt) bt.disabled = true;
+    try {
+      var r = await window.painelInscrever(body);
+      confirmou(r || {});
+    } catch (e) {
+      if (bt) bt.disabled = false;
+      avisar(msgErro(e, 'Não foi possível concluir a inscrição.'));
+    }
+  }
+
+  function sessaoLinha(s) {
+    return '<div class=insess data-sid="' + esc(s.id) + '"><label>Data<input data-k=data type=date value="' + esc(s.data || '') + '"></label><label>Início<input data-k=inicio type=time value="' + esc(s.inicio || '') + '"></label><label>Fim<input data-k=fim type=time value="' + esc(s.fim || '') + '"></label><label>Tema da oficina<input data-k=tema value="' + esc(s.tema || '') + '" placeholder="Em branco, o horário sai sem tema"></label><label>Vagas<input data-k=vagas type=number min=1 max=500 inputmode=numeric placeholder="sem limite" value="' + esc(s.vagas || '') + '"></label><button type=button class="btn g" data-insact=tirar-sessao>Tirar</button></div>';
+  }
+  function perguntaLinha(p) {
+    var tipo = p.tipo || 'text';
+    var ops = Array.isArray(p.opcoes) ? p.opcoes.join('\n') : (p.opcoes || '');
+    return '<div class=insperg data-pid="' + esc(p.id) + '"><label>Pergunta<input data-k=rotulo value="' + esc(p.rotulo || '') + '"></label><label>Tipo<select data-k=tipo><option value=text' + (tipo === 'text' ? ' selected' : '') + '>Texto curto</option><option value=textarea' + (tipo === 'textarea' ? ' selected' : '') + '>Texto longo</option><option value=number' + (tipo === 'number' ? ' selected' : '') + '>Número</option><option value=select' + (tipo === 'select' ? ' selected' : '') + '>Lista</option></select></label><label class=chk><input data-k=obrig type=checkbox' + (p.obrig ? ' checked' : '') + '> Obrigatória</label><label data-ops' + (tipo === 'select' ? '' : ' hidden') + '>Opções, uma por linha<textarea data-k=opcoes rows=3>' + esc(ops) + '</textarea></label><button type=button class="btn g" data-insact=tirar-pergunta>Tirar</button></div>';
+  }
+  function lerSessoes() {
+    var out = [];
+    document.querySelectorAll('#ins-sessoes [data-sid]').forEach(function (row) {
+      var g = function (k) { var el = row.querySelector('[data-k=' + k + ']'); return el ? el.value.trim() : ''; };
+      var vagas = g('vagas');
+      out.push({ id: row.getAttribute('data-sid'), data: g('data'), inicio: g('inicio'), fim: g('fim'), tema: g('tema'), vagas: vagas ? String(Math.max(1, Math.min(500, +vagas || 0))) : '' });
+    });
+    return out;
+  }
+  function lerPerguntas() {
+    var out = [];
+    document.querySelectorAll('#ins-pergs [data-pid]').forEach(function (row) {
+      var rot = row.querySelector('[data-k=rotulo]');
+      var tipo = row.querySelector('[data-k=tipo]');
+      var ops = row.querySelector('[data-k=opcoes]');
+      var ob = row.querySelector('[data-k=obrig]');
+      var t = tipo ? tipo.value : 'text';
+      out.push({
+        id: row.getAttribute('data-pid'),
+        rotulo: rot ? rot.value.trim() : '',
+        tipo: t,
+        obrig: !!(ob && ob.checked),
+        opcoes: t === 'select' && ops ? ops.value.split(/\n/).map(function (x) { return x.trim(); }).filter(Boolean) : []
+      });
+    });
+    return out;
+  }
+  function pagina() {
+    return '<div id=insroot></div>';
+  }
+  function cfgChegou() {
+    if (!esperandoCfg || !API.cfg || !API.cfg()) return;
+    if (!document.getElementById('insroot')) return;
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#inscfg')) return;
+    montar();
+  }
+  function montar() {
+    var el = document.getElementById('insroot');
+    if (!el) return;
+    esperandoCfg = !(API.cfg && API.cfg());
+    var c = cfgBase();
+    var url = linkPublico();
+    el.innerHTML = '<section class=card><h3>Formulário público</h3><p class=d>O link abaixo é o que a pessoa abre. Nome, e-mail, idade, WhatsApp, acompanhantes e a escolha de um dia e um horário ficam fixos. O tema da oficina só aparece no horário quando este campo está preenchido. As inscrições caem na tabela desta página. O e-mail abaixo fica registrado para a supervisão; a pessoa que se inscreve não recebe e-mail, ela vê a confirmação na tela e salva o comprovante.</p><p><a href="' + esc(url) + '" target=_blank rel=noopener>' + esc(url) + '</a></p><p><button type=button class="btn g" data-insact=copiar>Copiar link</button></p>' +
+      '<form id=inscfg><label class=chk style="grid-column:1/-1"><input name=aberta type=checkbox' + (c.aberta ? ' checked' : '') + '> Inscrições abertas</label>' +
+      '<label>E-mail que recebe o registro da supervisão<input name=email type=email value="' + esc(c.email) + '"></label>' +
+      '<label>WhatsApp para dúvidas no formulário<input name=whats type=tel value="' + esc(whatsTxt(c.whats)) + '"></label>' +
+      '<label>Título<input name=titulo value="' + esc(c.titulo) + '"></label>' +
+      '<label>Linha de apoio<input name=subtitulo value="' + esc(c.subtitulo) + '"></label>' +
+      '<label>Texto de abertura<textarea name=intro rows=3>' + esc(c.intro) + '</textarea></label>' +
+      '<div class=insblk><b>Banner do formulário</b><p class=mut>Foto no topo. Pode enviar um arquivo ou escolher uma imagem da galeria.</p><div class=capacts><input type=file id=ins-file accept="image/*"><button type=button class="btn g" data-insact=galeria>Escolher da galeria</button>' + (c.banner ? '<button type=button class="btn g" data-insact=tirar-banner>Tirar foto</button>' : '') + '</div><input type=hidden name=banner value="' + esc(c.banner) + '"><p class=capprev id=ins-prev' + (c.banner ? '' : ' hidden') + '>' + (c.banner ? '<img src="' + esc(c.banner) + '" alt="">' : '') + '</p></div>' +
+      '<div class=insblk><b>Datas e horários</b><p class=mut>A pessoa escolhe um dia e, em seguida, um horário desse dia. Vagas em branco não limitam o grupo. Para o primeiro fim de semana, indique o sábado: o painel cria os dois dias, cada um com 10h–11h30 e 14h–15h30.</p><div class=insadd><label>Sábado<input type=date id=ins-sab></label><button type=button class="btn g" data-insact=fds>Criar sábado e domingo</button><button type=button class="btn g" data-insact=mais-sessao>Incluir horário</button></div><div id=ins-sessoes>' + c.sessoes.map(sessaoLinha).join('') + '</div></div>' +
+      '<div class=insblk><b>Perguntas extras</b><p class=mut>Estas perguntas entram no formulário e na planilha. Nome, contato, acompanhantes e horário continuam fixos.</p><div id=ins-pergs>' + c.perguntas.map(perguntaLinha).join('') + '</div><p><button type=button class="btn g" data-insact=mais-pergunta>Incluir pergunta</button></p></div>' +
+      '<div class=insblk><button class=btn type=submit>Salvar formulário</button></div></form></section>' +
+      '<section class=card id=ins-lista><h3>Inscrições</h3><p class=d>A tabela tem todos os dados. O PDF da recepção leva só o nome e o horário. A planilha abre no Excel.</p><div class=calbar><label>Horário<select id=ins-filtro><option value="">Todos</option></select></label><label>Buscar<input id=ins-busca type=search value="' + esc(BUSCA) + '" placeholder="Nome"></label><label class=chk><input id=ins-oculta type=checkbox' + (OCULTAR ? ' checked' : '') + '> Ocultar canceladas</label><button type=button class="btn g" data-insact=pdf>PDF da recepção</button><button type=button class=btn data-insact=excel>Baixar Excel</button></div><div id=ins-corpo></div></section>';
+    var fil = document.getElementById('ins-filtro');
+    if (fil) {
+      var chaves = [];
+      (API.lista ? API.lista() : []).concat(c.sessoes.map(function (s) { return { data: s.data, inicio: s.inicio, fim: s.fim, tema: s.tema, sessao: s.id }; })).forEach(function (i) {
+        var k = (i.data || '') + '|' + (i.inicio || '');
+        if (!i.data || chaves.some(function (x) { return x.k === k; })) return;
+        chaves.push({ k: k, data: i.data, inicio: i.inicio, fim: i.fim, tema: i.tema });
+      });
+      chaves.sort(function (a, b) { return (a.data + a.inicio).localeCompare(b.data + b.inicio); });
+      fil.innerHTML = '<option value="">Todos</option>' + chaves.map(function (x) {
+        return '<option value="' + esc(x.k) + '"' + (FILTRO === x.k ? ' selected' : '') + '>' + esc(dataCurta(x.data) + ' · ' + faixa(x.inicio, x.fim) + (x.tema ? ' — ' + x.tema : '')) + '</option>';
+      }).join('');
+    }
+    desenhaLista();
+    var bt = el.querySelector('#inscfg [type=submit]');
+    if (esperandoCfg && bt) {
+      bt.disabled = true;
+      setTimeout(function () { if (esperandoCfg && bt.isConnected) bt.disabled = false; }, 1600);
+    }
+  }
+  function visiveis() {
+    return (API.lista ? API.lista() : []).filter(function (i) {
+      if (OCULTAR && i.status === 'cancelada') return false;
+      if (FILTRO && ((i.data || '') + '|' + (i.inicio || '')) !== FILTRO) return false;
+      if (BUSCA) {
+        var blob = [i.nome, i.email, i.protocolo].concat(acompDe(i).map(function (a) { return a.nome; })).join(' ').toLowerCase();
+        if (blob.indexOf(BUSCA) < 0) return false;
+      }
+      return true;
+    }).sort(function (a, b) {
+      return ((a.data || '') + (a.inicio || '') + (a.nome || '')).localeCompare((b.data || '') + (b.inicio || '') + (b.nome || ''), 'pt');
+    });
+  }
+  function desenhaLista() {
+    var box = document.getElementById('ins-corpo');
+    if (!box) return;
+    var rows = visiveis();
+    var gente = rows.reduce(function (s, i) { return s + (i.status === 'cancelada' ? 0 : pessoasDe(i)); }, 0);
+    if (!rows.length) { box.innerHTML = '<p class=mut>Nenhuma inscrição neste filtro.</p>'; return; }
+    box.innerHTML = '<p class=mut>' + rows.length + (rows.length === 1 ? ' inscrição' : ' inscrições') + ' · ' + gente + (gente === 1 ? ' pessoa' : ' pessoas') + ' nas confirmadas.</p><div class=insw><table class=inst><thead><tr><th>Nome</th><th>Idade</th><th>Contato</th><th>Horário</th><th>Acompanhantes</th><th>Presença</th><th></th></tr></thead><tbody>' +
+      rows.map(function (i) {
+        var ac = acompDe(i).map(function (a) { return esc(a.nome) + ' (' + esc(a.idade) + ')'; }).join('<br>');
+        var extra = (i.respostas || []).map(function (r) { return '<div><b>' + esc(r.rotulo) + ':</b> ' + esc(r.valor) + '</div>'; }).join('');
+        var resp = i.responsavel ? '<div><b>Responsável:</b> ' + esc(i.responsavel) + '</div>' : '';
+        return '<tr' + (i.status === 'cancelada' ? ' class=off' : '') + '><td><b>' + esc(i.nome) + '</b><div class=mut>' + esc(i.protocolo || '') + (i.status === 'cancelada' ? ' · cancelada' : '') + '</div>' + resp + extra + '</td><td>' + esc(i.idade) + '</td><td>' + esc(i.email) + '<br>' + esc(whatsTxt(i.whats)) + '</td><td>' + esc(dataCurta(i.data) + ' · ' + faixa(i.inicio, i.fim)) + (i.tema ? '<div class=mut>' + esc(i.tema) + '</div>' : '') + '</td><td>' + (ac || '—') + '</td><td><label class=chk><input type=checkbox data-ins-pres="' + esc(i.id) + '"' + (i.compareceu ? ' checked' : '') + (i.status === 'cancelada' ? ' disabled' : '') + '> Veio</label></td><td>' + (i.status === 'cancelada' ? '' : '<button type=button class="btn g" data-insact=cancelar data-id="' + esc(i.id) + '">Cancelar</button> ') + '<button type=button class="btn g" data-insact=excluir data-id="' + esc(i.id) + '">Excluir</button></td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  async function salvarCfg(f) {
+    var sessoes = lerSessoes().filter(function (s) { return s.data || s.inicio || s.tema; });
+    var i;
+    for (i = 0; i < sessoes.length; i++) {
+      var s = sessoes[i];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s.data)) return avisar('Informe a data de cada horário.');
+      if (!/^\d{2}:\d{2}$/.test(s.inicio) || !/^\d{2}:\d{2}$/.test(s.fim)) return avisar('Informe início e fim de cada horário.');
+      if (s.fim <= s.inicio) return avisar('O fim precisa ser depois do início.');
+    }
+    var email = f.email.value.trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return avisar('Informe um e-mail válido para a supervisão.');
+    var body = {
+      titulo: f.titulo.value.trim() || 'Inscrição Mediação + Oficina',
+      subtitulo: f.subtitulo.value.trim(),
+      intro: f.intro.value.trim(),
+      aberta: !!f.aberta.checked,
+      email: email || 'sherocha03@gmail.com',
+      whats: digitos(f.whats.value) || '19976030128',
+      banner: f.banner.value.trim(),
+      sessoes: sessoes,
+      perguntas: lerPerguntas().filter(function (p) { return p.rotulo; })
+    };
+    var banco = db();
+    if (!banco) return avisar('Abra o painel de novo para salvar.');
+    var bt = f.querySelector('[type=submit]');
+    if (bt) bt.disabled = true;
+    try {
+      await banco.collection('config').doc('inscricao').set(body);
+      avisar('Formulário salvo');
+    } catch (e) {
+      avisar(msgErro(e, 'Não foi possível salvar o formulário.'));
+    }
+    if (bt) bt.disabled = false;
+  }
+  function db() { return API.db ? API.db() : null; }
+  function semAcento(s) {
+    return String(s || '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-');
+  }
+  async function loadPdf() {
+    if (window.jspdf) return window.jspdf.jsPDF;
+    await new Promise(function (ok, no) {
+      var x = document.createElement('script');
+      x.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+      x.onload = ok;
+      x.onerror = no;
+      document.head.appendChild(x);
+    });
+    return window.jspdf.jsPDF;
+  }
+  async function baixarPdf() {
+    var rows = visiveis().filter(function (i) { return i.status !== 'cancelada'; });
+    if (!rows.length) return avisar('Não há inscrição confirmada neste filtro.');
+    var grupos = [];
+    rows.forEach(function (i) {
+      var k = (i.data || '') + '|' + (i.inicio || '');
+      var g = grupos.find(function (x) { return x.k === k; });
+      if (!g) { g = { k: k, data: i.data, inicio: i.inicio, fim: i.fim, tema: i.tema, nomes: [] }; grupos.push(g); }
+      g.nomes.push(i.nome);
+      acompDe(i).forEach(function (a) { if (a.nome) g.nomes.push(a.nome); });
+    });
+    var Js = await loadPdf();
+    var d = new Js({ unit: 'mm', format: 'a4' });
+    var y = 18;
+    function paginaNova() { d.addPage(); y = 18; }
+    d.setFont('helvetica', 'bold');
+    d.setFontSize(16);
+    d.text(semAcento('Inscrição Mediação + Oficina'), 15, y); y += 7;
+    d.setFontSize(11);
+    d.text(semAcento('exposição Letras&Filetes · lista da recepção'), 15, y); y += 6;
+    d.setFont('helvetica', 'normal');
+    d.setFontSize(9);
+    d.text('Só nome e horário. ' + new Date().toLocaleDateString('pt-BR'), 15, y); y += 8;
+    grupos.forEach(function (g) {
+      g.nomes.sort(function (a, b) { return a.localeCompare(b, 'pt'); });
+      if (y > 250) paginaNova();
+      d.setFont('helvetica', 'bold');
+      d.setFontSize(12);
+      var tit = dataLonga(g.data) + ' · ' + faixa(g.inicio, g.fim);
+      d.text(semAcento(tit), 15, y); y += 5;
+      d.setFont('helvetica', 'normal');
+      d.setFontSize(9);
+      d.text(g.nomes.length + (g.nomes.length === 1 ? ' pessoa' : ' pessoas'), 15, y); y += 6;
+      g.nomes.forEach(function (nome, n) {
+        if (y > 280) paginaNova();
+        d.rect(15, y - 3.2, 3.4, 3.4);
+        d.text(String(n + 1).padStart(2, '0'), 21, y);
+        d.text(semAcento(nome), 30, y);
+        y += 6;
+      });
+      y += 4;
+    });
+    d.save('lista-recepcao-letras-filetes.pdf');
+  }
+  function csvCel(v) {
+    return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  }
+  function baixarExcel() {
+    var rows = visiveis();
+    if (!rows.length) return avisar('Não há inscrição neste filtro.');
+    var cols = [];
+    rows.forEach(function (i) {
+      (i.respostas || []).forEach(function (r) {
+        if (r.rotulo && cols.indexOf(r.rotulo) < 0) cols.push(r.rotulo);
+      });
+    });
+    var head = ['Protocolo', 'Situação', 'Presença', 'Dia', 'Horário', 'Tema', 'Nome', 'Idade', 'E-mail', 'WhatsApp', 'Responsável', 'Acompanhantes'].concat(cols);
+    var linhasCsv = [head.map(csvCel).join(';')];
+    rows.forEach(function (i) {
+      var ac = acompDe(i).map(function (a) { return a.nome + ' (' + a.idade + ')'; }).join('; ');
+      var base = [i.protocolo, i.status === 'cancelada' ? 'Cancelada' : 'Confirmada', i.compareceu ? 'Sim' : '', dataCurta(i.data), faixa(i.inicio, i.fim), i.tema || '', i.nome, i.idade, i.email, whatsTxt(i.whats), i.responsavel || '', ac];
+      cols.forEach(function (rot) {
+        var hit = (i.respostas || []).find(function (r) { return r.rotulo === rot; });
+        base.push(hit ? hit.valor : '');
+      });
+      linhasCsv.push(base.map(csvCel).join(';'));
+    });
+    var blob = new Blob(['\uFEFF' + linhasCsv.join('\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'inscricoes-letras-filetes.csv';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2500);
+  }
+  function abrirGaleria() {
+    var fotos = (API.galeria ? API.galeria() : []).map(function (i) {
+      var u = i.url || i.img || '';
+      if (!/^https?:\/\//.test(u) || /\.(mp4|webm|mov)(\?|$)/i.test(u)) return null;
+      return { url: u, legenda: i.legenda || '' };
+    }).filter(Boolean);
+    var box = document.createElement('div');
+    box.id = 'insgal';
+    box.className = 'mb';
+    box.innerHTML = '<div class=mc style="display:block;max-width:880px;padding:16px"><button type=button class=mx data-insact=fechar-galeria aria-label="Fechar">✕</button><h3>Escolher da galeria</h3>' +
+      (fotos.length ? '<div class=capgrid>' + fotos.map(function (f) {
+        return '<button type=button data-insact=usar-foto data-url="' + esc(f.url) + '"><img src="' + esc(f.url) + '" alt=""><small>' + esc(f.legenda) + '</small></button>';
+      }).join('') + '</div>' : '<p class=mut>A galeria ainda não tem foto.</p>') + '</div>';
+    document.body.appendChild(box);
+  }
+  function porBanner(url) {
+    var f = document.getElementById('inscfg');
+    if (!f || !f.banner) return;
+    f.banner.value = url || '';
+    var prev = document.getElementById('ins-prev');
+    if (!prev) return;
+    if (!url) { prev.hidden = true; prev.innerHTML = ''; return; }
+    prev.hidden = false;
+    prev.innerHTML = '<img src="' + esc(url) + '" alt="">';
+  }
+  async function enviarBanner(file) {
+    if (!file) return;
+    if (!API.assets || !API.assets()) return avisar('O envio de fotos é da supervisão. Você também pode escolher uma imagem da galeria.');
+    try {
+      var up = await API.assets().upload(file);
+      porBanner(up && up.url || '');
+      avisar('Foto pronta. Salve o formulário para publicar.');
+    } catch (e) {
+      avisar(msgErro(e, 'Não foi possível enviar a foto.'));
+    }
+  }
+  async function onClick(e) {
+    var t = e.target.closest ? e.target.closest('[data-insact]') : null;
+    if (!t) return;
+    var act = t.getAttribute('data-insact');
+    if (act === 'privacidade') { e.preventDefault(); abrirPrivacidade(); return; }
+    if (act === 'fechar-privacidade') {
+      var box = document.getElementById('ins-lgpd');
+      if (box) box.hidden = true;
+      return;
+    }
+    if (act === 'salvar-comprovante') { e.preventDefault(); salvarComprovante(); return; }
+    if (act === 'outra') { e.preventDefault(); bootPublico(); return; }
+    if (act === 'mais-acomp') {
+      e.preventDefault();
+      var lista = document.getElementById('ins-acomp');
+      if (!lista) return;
+      if (lista.querySelectorAll('[data-acomp]').length >= 5) return avisar('Dá para incluir até 5 acompanhantes.');
+      lista.insertAdjacentHTML('beforeend', acompLinha());
+      return;
+    }
+    if (act === 'tirar-acomp') {
+      e.preventDefault();
+      var row = t.closest('[data-acomp]');
+      if (row) row.remove();
+      syncMenor(document.getElementById('inspub'));
+      return;
+    }
+    if (act === 'copiar') {
+      e.preventDefault();
+      try { await navigator.clipboard.writeText(linkPublico()); avisar('Link copiado'); }
+      catch (err) { avisar(linkPublico()); }
+      return;
+    }
+    if (act === 'mais-sessao') {
+      e.preventDefault();
+      var ss = lerSessoes();
+      ss.push({ id: nid('s'), data: '', inicio: '10:00', fim: '11:30', tema: '', vagas: '' });
+      document.getElementById('ins-sessoes').innerHTML = ss.map(sessaoLinha).join('');
+      return;
+    }
+    if (act === 'tirar-sessao') {
+      e.preventDefault();
+      var sr = t.closest('[data-sid]');
+      if (sr) sr.remove();
+      return;
+    }
+    if (act === 'fds') {
+      e.preventDefault();
+      var sab = (document.getElementById('ins-sab') || {}).value || '';
+      if (!sab) return avisar('Escolha o sábado.');
+      if (dataObj(sab).getDay() !== 6) return avisar('Essa data não é um sábado.');
+      var dom = isoAdd(sab, 1);
+      var ss2 = lerSessoes();
+      [[sab, '10:00', '11:30'], [sab, '14:00', '15:30'], [dom, '10:00', '11:30'], [dom, '14:00', '15:30']].forEach(function (b) {
+        if (ss2.some(function (s) { return s.data === b[0] && s.inicio === b[1]; })) return;
+        ss2.push({ id: nid('s'), data: b[0], inicio: b[1], fim: b[2], tema: '', vagas: '' });
+      });
+      document.getElementById('ins-sessoes').innerHTML = ss2.map(sessaoLinha).join('');
+      avisar('Sábado e domingo incluídos. Salve o formulário para publicar.');
+      return;
+    }
+    if (act === 'mais-pergunta') {
+      e.preventDefault();
+      var ps = lerPerguntas();
+      ps.push({ id: nid('q'), rotulo: '', tipo: 'text', obrig: false, opcoes: [] });
+      document.getElementById('ins-pergs').innerHTML = ps.map(perguntaLinha).join('');
+      return;
+    }
+    if (act === 'tirar-pergunta') {
+      e.preventDefault();
+      var pr = t.closest('[data-pid]');
+      if (pr) pr.remove();
+      return;
+    }
+    if (act === 'galeria') { e.preventDefault(); abrirGaleria(); return; }
+    if (act === 'fechar-galeria') {
+      var g = document.getElementById('insgal');
+      if (g) g.remove();
+      return;
+    }
+    if (act === 'usar-foto') {
+      e.preventDefault();
+      porBanner(t.getAttribute('data-url') || '');
+      var g2 = document.getElementById('insgal');
+      if (g2) g2.remove();
+      avisar('Foto escolhida. Salve o formulário para publicar.');
+      return;
+    }
+    if (act === 'tirar-banner') { e.preventDefault(); porBanner(''); return; }
+    if (act === 'pdf') { e.preventDefault(); baixarPdf().catch(function () { avisar('Não foi possível gerar o PDF.'); }); return; }
+    if (act === 'excel') { e.preventDefault(); baixarExcel(); return; }
+    if (act === 'cancelar' || act === 'excluir') {
+      e.preventDefault();
+      var id = t.getAttribute('data-id');
+      var banco = db();
+      if (!banco || !id) return;
+      var item = (API.lista ? API.lista() : []).find(function (x) { return x.id === id; });
+      var ok = await (API.ask ? API.ask(act === 'excluir' ? 'Excluir a inscrição de ' + ((item && item.nome) || 'esta pessoa') + '?' : 'Cancelar a inscrição de ' + ((item && item.nome) || 'esta pessoa') + '? A vaga volta a ficar livre.') : Promise.resolve(false));
+      if (!ok) return;
+      try {
+        if (act === 'excluir') await banco.collection('inscricoes').doc(id).delete();
+        else await banco.collection('inscricoes').doc(id).update({ status: 'cancelada' });
+        avisar(act === 'excluir' ? 'Inscrição excluída' : 'Inscrição cancelada');
+      } catch (err) {
+        avisar(msgErro(err, 'Não foi possível atualizar a inscrição.'));
+      }
+    }
+  }
+  function onSubmit(e) {
+    var f = e.target;
+    if (!f || !f.id) return;
+    if (f.id === 'inspub') { e.preventDefault(); enviarPublico(f); }
+    if (f.id === 'inscfg') { e.preventDefault(); salvarCfg(f); }
+  }
+  function onChange(e) {
+    var t = e.target;
+    if (!t) return;
+    if (t.id === 'ins-filtro') { FILTRO = t.value; desenhaLista(); return; }
+    if (t.id === 'ins-oculta') { OCULTAR = t.checked; desenhaLista(); return; }
+    if (t.name === 'dia' && t.form && t.form.id === 'inspub' && PUB) {
+      var box = document.getElementById('ins-horas');
+      if (box) box.innerHTML = horaHTML(PUB, t.value);
+      return;
+    }
+    if (t.getAttribute && t.getAttribute('data-k') === 'tipo') {
+      var row = t.closest('[data-pid]');
+      var ops = row && row.querySelector('[data-ops]');
+      if (ops) ops.hidden = t.value !== 'select';
+      return;
+    }
+    if (t.id === 'ins-file') { enviarBanner(t.files && t.files[0]); t.value = ''; return; }
+    var pres = t.getAttribute && t.getAttribute('data-ins-pres');
+    if (pres) {
+      var banco = db();
+      if (!banco) { t.checked = !t.checked; return; }
+      var on = t.checked;
+      banco.collection('inscricoes').doc(pres).update({ compareceu: on }).catch(function (err) {
+        t.checked = !on;
+        avisar(msgErro(err, 'Não foi possível marcar a presença.'));
+      });
+    }
+  }
+  function onInput(e) {
+    var t = e.target;
+    if (!t) return;
+    if (t.id === 'ins-busca') { BUSCA = t.value.trim().toLowerCase(); desenhaLista(); return; }
+    if (t.form && t.form.id === 'inspub' && (t.name === 'idade' || (t.closest && t.closest('[data-acomp]')))) syncMenor(t.form);
+  }
+
+  if (!document.getElementById('ins-css')) {
+    var s = document.createElement('style');
+    s.id = 'ins-css';
+    s.textContent = '.insban{width:100%;max-height:240px;object-fit:cover;border-radius:12px;display:block;margin:0 0 12px}.inscomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.insblk{grid-column:1/-1}.insduo{grid-column:1/-1;display:grid;grid-template-columns:1fr 120px auto;gap:8px;align-items:end;margin:0 0 8px}.inshor{grid-column:1/-1;display:flex;flex-direction:column;gap:8px}.inshor .chk{background:#fff;border:2px solid #2d2e5f;border-radius:10px;padding:8px 10px}.insfoot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding-top:12px;border-top:1.5px solid #ead9a4}.insfoot .chk{flex:1 1 240px;align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}.insfoot .chk input[type=checkbox],#ins-menor .chk input[type=checkbox]{width:22px;height:22px;min-width:22px;margin:1px 0 0;padding:0;flex:none;accent-color:#2d2e5f;cursor:pointer}#ins-menor .chk{align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}#ins-menor{grid-column:1/-1;background:#fff8e1;border-radius:10px;padding:10px}#ins-menor[hidden],#ins-lgpd[hidden]{display:none!important}.insess{display:grid;grid-template-columns:150px 120px 120px minmax(140px,1fr) 110px auto;gap:8px;align-items:end;margin:0 0 8px}.insperg{display:grid;grid-template-columns:minmax(160px,1fr) 160px auto;gap:8px;align-items:end;margin:0 0 8px;padding-bottom:8px;border-bottom:1px dashed #ead9a4}.insperg [data-ops]{grid-column:1/-1}.insadd{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:0 0 10px}.insw{overflow:auto}.inst{border-collapse:collapse;width:100%;min-width:720px;font-size:13px}.inst th,.inst td{border-bottom:1px solid #e2dcc8;padding:6px 8px;text-align:left;vertical-align:top}.inst th{color:#2d2e5f}.inst tr.off{opacity:.55}.inst .btn{margin:0 0 4px;padding:6px 8px;font-size:12px}html.soins nav,html.soins #wa,html.soins #authbtn,html.soins .vsel{display:none!important}html.soins [data-hhome]{cursor:default}@media(max-width:700px){.insduo,.insess{grid-template-columns:1fr 1fr}.insperg{grid-template-columns:1fr}.insfoot .btn{width:100%}}';
+    document.head.appendChild(s);
+  }
+  document.addEventListener('click', onClick);
+  document.addEventListener('submit', onSubmit);
+  document.addEventListener('change', onChange);
+  document.addEventListener('input', onInput);
+
+  window.INS = {
+    ligar: function (api) { API = api || {}; },
+    bootPublico: bootPublico,
+    pagina: pagina,
+    montar: montar,
+    desenhaLista: desenhaLista,
+    cfgChegou: cfgChegou
+  };
+})();

@@ -469,6 +469,16 @@
     var r = await ok(sb.rpc('solicitar_visita', { p: ficha || {} }));
     return r.data;
   };
+  window.painelInscricaoPublica = async function () {
+    await ready;
+    var r = await ok(sb.rpc('inscricao_publica'));
+    return r.data || {};
+  };
+  window.painelInscrever = async function (ficha) {
+    await ready;
+    var r = await ok(sb.rpc('inscrever_encontro', { p: ficha || {} }));
+    return r.data;
+  };
   window.painelSalvarChaveLeitura = async function (chave) {
     await ready;
     if (!ME || ME.role !== 'supervisao') { var e = new Error('Somente a supervisão ativa a leitura'); e.code = 'not_granted'; throw e; }
