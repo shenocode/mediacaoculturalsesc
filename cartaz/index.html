@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cartaz A4 · Programa educativo · Letras &amp; Filetes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bevan&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --navy: #2d2e5f;
+    --red: #c4301b;
+    --yel: #ebb819;
+    --cream: #faf6ec;
+    --ink: #23243f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: #cfc8b4;
+    color: var(--ink);
+    font-family: Nunito, system-ui, sans-serif;
+  }
+  .bar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: var(--navy);
+    color: #fff;
+    font: 800 13px/1.2 Nunito, sans-serif;
+  }
+  .bar button {
+    background: var(--yel);
+    color: var(--navy);
+    border: 0;
+    border-radius: 999px;
+    font: 800 13px Nunito, sans-serif;
+    padding: 8px 14px;
+    cursor: pointer;
+  }
+  .stage {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 12px 12px 20px;
+  }
+  .sheet {
+    container-type: inline-size;
+    width: min(210mm, calc(100vw - 16px), calc((100vh - 76px) * 210 / 297));
+    aspect-ratio: 210 / 297;
+    background: var(--cream);
+    color: var(--ink);
+    box-shadow: 0 12px 40px rgba(35, 36, 63, .28);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .stripes {
+    flex: none;
+    height: 1.7cqw;
+    background: var(--red);
+    box-shadow: 0 1.15cqw 0 var(--yel);
+    margin-bottom: 1.15cqw;
+  }
+  .stripes.end {
+    margin: 1.15cqw 0 0;
+    box-shadow: 0 -1.15cqw 0 var(--yel);
+  }
+  header.top {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4cqw;
+    padding: 2.2cqw 5.2cqw 0;
+  }
+  header.top img {
+    height: 6.4cqw;
+    width: auto;
+    display: block;
+  }
+  .place {
+    text-align: right;
+    color: var(--navy);
+    font-weight: 800;
+    font-size: 2.15cqw;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    line-height: 1.15;
+  }
+  .place b {
+    display: block;
+    margin-top: .4cqw;
+    font-family: Bevan, Georgia, serif;
+    font-weight: 400;
+    font-size: 3.15cqw;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .logo {
+    flex: none;
+    width: 78%;
+    margin: .8cqw auto 0;
+    display: block;
+  }
+  .kicker {
+    flex: none;
+    margin: 1.2cqw 5.2cqw 0;
+    color: var(--red);
+    font-weight: 800;
+    font-size: 2.35cqw;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+  }
+  h1 {
+    flex: none;
+    margin: .4cqw 5.2cqw 0;
+    color: var(--navy);
+    font-family: Bevan, Georgia, serif;
+    font-weight: 400;
+    font-size: 6.1cqw;
+    line-height: .98;
+    letter-spacing: -.01em;
+  }
+  .photo {
+    flex: none;
+    height: 24cqw;
+    margin: 1.8cqw 5.2cqw 0;
+    border: .7cqw solid var(--navy);
+    background: var(--navy);
+    box-shadow: 1.15cqw 1.15cqw 0 var(--yel);
+    overflow: hidden;
+  }
+  .photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 52%;
+    display: block;
+  }
+  .lead {
+    flex: none;
+    margin: 1.8cqw 5.2cqw 0;
+    font-weight: 800;
+    font-size: 3.15cqw;
+    line-height: 1.25;
+    color: var(--navy);
+  }
+  .lead strong {
+    color: var(--red);
+    font-family: Bevan, Georgia, serif;
+    font-weight: 400;
+    font-size: 1.22em;
+  }
+  .med {
+    flex: none;
+    margin: 1.8cqw 5.2cqw 0;
+    background: var(--navy);
+    color: #fff;
+    border-radius: 2.2cqw;
+    padding: 2cqw 2.8cqw 2.2cqw;
+    box-shadow: 1.15cqw 1.15cqw 0 var(--red);
+  }
+  .eye {
+    margin: 0;
+    color: var(--yel);
+    font-weight: 800;
+    font-size: 2.15cqw;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+  }
+  .med h2 {
+    margin: .5cqw 0 0;
+    color: #fff;
+    font-family: Bevan, Georgia, serif;
+    font-weight: 400;
+    font-size: 4.1cqw;
+    line-height: 1.05;
+  }
+  .when {
+    margin: .4cqw 0 1.5cqw;
+    font-weight: 800;
+    font-size: 2.7cqw;
+  }
+  .slots {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2.2cqw;
+  }
+  .slot {
+    background: var(--yel);
+    color: var(--navy);
+    border: .45cqw solid #fff;
+    border-radius: 1.6cqw;
+    text-align: center;
+    padding: 1.3cqw 1cqw 1.1cqw;
+  }
+  .slot small {
+    display: block;
+    font-weight: 800;
+    font-size: 2cqw;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--red);
+  }
+  .slot b {
+    display: block;
+    margin-top: .2cqw;
+    font-family: Bevan, Georgia, serif;
+    font-weight: 400;
+    font-size: 6.3cqw;
+    line-height: 1;
+    letter-spacing: -.02em;
+  }
+  .cta {
+    flex: none;
+    margin: 1.8cqw 5.2cqw 1.6cqw;
+    background: var(--red);
+    color: #fff;
+    text-align: center;
+    border-radius: 999px;
+    padding: 2.1cqw 4cqw 1.8cqw;
+    box-shadow: 1.05cqw 1.05cqw 0 var(--yel);
+  }
+  .cta strong {
+    display: block;
+    font-family: Bevan, Georgia, serif;
+    font-weight: 400;
+    font-size: 4.3cqw;
+    letter-spacing: .01em;
+    line-height: 1.05;
+  }
+  .cta span {
+    display: block;
+    margin-top: .45cqw;
+    font-weight: 800;
+    font-size: 2.35cqw;
+  }
+  @media print {
+    body { background: #fff; }
+    .bar, .stage { display: contents; }
+    .sheet {
+      width: 210mm;
+      height: 297mm;
+      max-height: none;
+      aspect-ratio: auto;
+      box-shadow: none;
+      margin: 0;
+    }
+  }
+  @page { size: A4 portrait; margin: 0; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <span>Cartaz A4 · Programa educativo · Letras &amp; Filetes</span>
+    <button type="button" onclick="print()">Imprimir ou salvar PDF</button>
+  </div>
+  <div class="stage">
+    <article class="sheet">
+      <div class="stripes" aria-hidden="true"></div>
+      <header class="top">
+        <img src="sesc.png" alt="Sesc">
+        <p class="place">Exposição<br><b>Sesc Piracicaba</b></p>
+      </header>
+      <img class="logo" src="banner.png" alt="Letras &amp; Filetes — Memória Afetiva e Latinidades">
+      <p class="kicker">Programa educativo · fins de semana</p>
+      <h1>Todo mundo<br>está convidado</h1>
+      <figure class="photo">
+        <img src="foto.png" alt="Cartazes pintados à mão da exposição Letras e Filetes">
+      </figure>
+      <p class="lead">Venha visitar a exposição.<br>Fica aberta <strong>das 9h30 às 17h30</strong>.</p>
+      <section class="med">
+        <p class="eye">Horários especiais</p>
+        <h2>Mediação para a família</h2>
+        <p class="when">Sábados e domingos, dois horários</p>
+        <div class="slots">
+          <div class="slot"><small>manhã</small><b>10h</b></div>
+          <div class="slot"><small>tarde</small><b>14h30</b></div>
+        </div>
+      </section>
+      <div class="cta">
+        <strong>Venha neste fim de semana</strong>
+        <span>Chegue no horário e participe com a família</span>
+      </div>
+      <div class="stripes end" aria-hidden="true"></div>
+    </article>
+  </div>
+</body>
+</html>
