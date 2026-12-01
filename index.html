@@ -1272,6 +1272,7 @@ function relPrintHTML(){
  clone.querySelectorAll('[contenteditable]').forEach(el=>el.removeAttribute('contenteditable'));
  clone.querySelectorAll('[data-placeholder]').forEach(el=>{if(!relPlain(el))el.remove();else el.removeAttribute('data-placeholder')});
  clone.querySelectorAll('[hidden]').forEach(el=>el.remove());
+ clone.querySelectorAll('table.rdias tbody tr').forEach(tr=>{const q=parseInt(String((tr.querySelector('td.qtd')||{}).textContent||'').replace(/\D/g,''),10)||0;if(q===0&&!relPlain(tr.querySelector('td.obs')))tr.remove()});
  clone.querySelectorAll('.vazio').forEach(el=>el.classList.remove('vazio'));
  return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>'+esc(relPlain(doc.querySelector('[data-field=titulo]'))||'Relatório de mediação')+'</title><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800&display=swap" rel="stylesheet"><style>'+relPrintCSS()+'</style></head><body><div class=noprint><button type=button onclick="print()">Salvar como PDF</button></div><div class=rel-sheet>'+clone.innerHTML+'</div></body></html>';
 }
