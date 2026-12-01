@@ -133,7 +133,7 @@
   }
 
   var PLANILHA_PATHS = { agendamentos: 1, ideias: 1, relatorio_dias: 1 };
-  var PLANILHA_PULA = { hora: 1, fim: 1, embOrigem: 1, embSesc: 1, embarques: 1, busLivreHora: 1, busLivreEndereco: 1, logisticaPendente: 1, logisticaManual: 1, logisticaMotivo: 1 };
+  var PLANILHA_PULA = { hora: 1, fim: 1, embOrigem: 1, embSesc: 1, embarques: 1, busLivreHora: 1, busLivreEndereco: 1, logisticaPendente: 1, logisticaManual: 1, logisticaMotivo: 1, motorista: 1, motoristaContato: 1 };
   var planilhaTimer = null, planilhaFila = false, planilhaRodando = false, planilhaAvisou = '', planilhaAvisouEm = 0;
   function planilhaAvisar(msg) {
     var agora = Date.now();
