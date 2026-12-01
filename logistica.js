@@ -118,6 +118,7 @@
     if (t === 'slot') return slotHtml(v);
     if (t === 'ends') return endsHtml(v);
     if (t === 'busbox') return busHtml();
+    if (t === 'drv') return '<label data-tr hidden>' + esc(l) + '<input name="' + esc(k) + '" type=text value="' + esc(typeof v === 'string' ? v : '') + '"' + (k === 'motoristaContato' ? ' inputmode=tel autocomplete=off' : '') + '></label>';
     return null;
   }
   function slotHtml(v) {
@@ -133,7 +134,7 @@
   }
   function busHtml() {
     var ed = supervision();
-    return '<div class=medw data-busbox><div data-tr hidden data-logres><b class=mlb>Horários do ônibus</b><div class=mut data-logmsg>O sistema calcula o embarque, a volta e o fim da mediação a partir do trajeto e da próxima visita deste dia.</div></div><label data-tr hidden>Embarque na origem<input name=embOrigem type=time readonly></label><label>Fim da mediação<input name=fim type=time></label><label data-tr hidden>Embarque no destino (volta no Sesc)<input name=embSesc type=time readonly></label>' + (ed ? '<label class="chk" data-tr hidden><input type=checkbox name=logmanual> Ajustar embarque e volta à mão</label>' : '') + '</div>';
+    return '<div class=medw data-busbox><div data-tr hidden data-logres><b class=mlb>Horários do ônibus</b><div class=mut data-logmsg>O sistema calcula o embarque, a volta e o fim da mediação a partir do trajeto e da próxima visita deste dia.</div></div><label data-tr hidden>🚌 Embarque na origem (ida)<input name=embOrigem type=time readonly></label><label>Fim da mediação<input name=fim type=time></label><label data-tr hidden>🚌 Embarque no destino (volta, no Sesc)<input name=embSesc type=time readonly></label>' + (ed ? '<label class="chk" data-tr hidden><input type=checkbox name=logmanual> Ajustar embarque e volta à mão</label>' : '') + '</div>';
   }
   function sugerirFimProprio(f) {
     if (!f || !f.elements || !f.elements.fim || !f.elements.hora) return;
