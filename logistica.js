@@ -646,8 +646,11 @@
     } else if (r && r.pendente) {
       extra = '<p>A supervisão ainda vai confirmar o horário de embarque.</p>';
     }
-    var mail = r && r.emailAviso
-      ? '<p>' + esc(r.emailAviso) + '</p>'
+    var aviso = r && r.emailAviso ? String(r.emailAviso) : '';
+    var corte = aviso.indexOf('O e-mail de aviso não saiu');
+    if (corte >= 0) aviso = aviso.slice(0, corte).replace(/\s+$/, '');
+    var mail = aviso
+      ? '<p>' + esc(aviso) + '</p>'
       : '<p>Sua solicitação reservou o horário e será analisada. Em breve você recebe informações se está confirmada.</p>';
     hold.innerHTML = '<section class="card vpub"><h2>Solicitação enviada</h2><p>A supervisão da mediação cultural analisa o pedido. Em breve você recebe informações se a visita está confirmada. Quando confirmada, a supervisão entra em contato.</p>' + mail + extra + '<p><button type=button class=btn data-logact=outra>Enviar outra solicitação</button></p></section>';
   }

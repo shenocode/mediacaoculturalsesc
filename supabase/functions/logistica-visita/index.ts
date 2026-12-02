@@ -940,8 +940,9 @@ Deno.serve(async (req) => {
         "<p>Sua solicitação <b>reservou o horário</b> e será analisada pela supervisão da mediação cultural. Em breve você recebe informações se a visita está confirmada.</p>",
     );
     emailEnviado = !falha;
+    if (falha) console.error("aviso de agendamento não enviado:", falha);
     emailAviso = falha
-      ? "A solicitação foi registrada e o horário ficou reservado. O e-mail de aviso não saiu: " + falha
+      ? "A solicitação foi registrada e o horário ficou reservado."
       : "Enviamos o aviso de recebimento para " + email + ". A solicitação será analisada e, em breve, você recebe se está confirmada.";
     if (emailOk(inbox)) {
       await enviarEmail(
