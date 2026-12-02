@@ -310,6 +310,26 @@
       if (fimProprio) d.fim = fimProprio;
       return '';
     }
+    // Visita já existente e sem mudança de dia, horário, endereço ou nº de alunos (ex.: só observações, em qualquer status ou data, inclusive visita já realizada):
+    // mantém o embarque e o fim já gravados. Recalcular aqui batia em outra visita no mesmo
+    // horário e bloqueava o salvamento com "horário já reservado".
+    var vidAtual = f.dataset.vid || '';
+    var antes = vidAtual ? (API.visitas ? API.visitas() : []).find(function (x) { return x.id === vidAtual; }) : null;
+    if (antes && antes.transporte === 'Ônibus do Sesc' && antes.data === d.data && antes.hora === d.hora &&
+        String(antes.alunos || '') === String(d.alunos || '') &&
+        JSON.stringify((antes.enderecos || []).map(function (x) { return String(x).trim(); }).filter(Boolean)) === JSON.stringify(ends) &&
+        !(f.elements.logmanual && f.elements.logmanual.checked)) {
+      d.embarques = antes.embarques || [];
+      d.embOrigem = antes.embOrigem || '';
+      d.embSesc = antes.embSesc || '';
+      d.fim = antes.fim || '';
+      d.busLivreHora = antes.busLivreHora || '';
+      d.busLivreEndereco = antes.busLivreEndereco || '';
+      d.logisticaManual = !!antes.logisticaManual;
+      d.logisticaPendente = !!antes.logisticaPendente || (!antes.embOrigem && !antes.logisticaManual);
+      d.logisticaMotivo = antes.logisticaMotivo || '';
+      return '';
+    }
     if (!ends.length) return 'No ônibus do Sesc, informe o endereço de embarque';
     var manual = !!(f.elements.logmanual && f.elements.logmanual.checked);
     if (manual) {
@@ -322,26 +342,6 @@
       d.busLivreEndereco = ends[0];
       if (!d.embOrigem || !d.embSesc) return 'Informe o embarque e a volta, ou desmarque o ajuste manual para o sistema calcular.';
       if (d.hora && d.fim && d.fim <= d.hora) return 'O fim da mediação precisa ser depois do início';
-      return '';
-    }
-    // Visita já existente e sem mudança de dia, horário, endereço ou nº de alunos (ex.: só observações):
-    // mantém o embarque e o fim já gravados. Recalcular aqui batia em outra visita no mesmo
-    // horário e bloqueava o salvamento com "horário já reservado".
-    var vidAtual = f.dataset.vid || '';
-    var antes = vidAtual ? (API.visitas ? API.visitas() : []).find(function (x) { return x.id === vidAtual; }) : null;
-    if (antes && antes.transporte === 'Ônibus do Sesc' && antes.data === d.data && antes.hora === d.hora &&
-        String(antes.alunos || '') === String(d.alunos || '') &&
-        JSON.stringify((antes.enderecos || []).map(function (x) { return String(x).trim(); }).filter(Boolean)) === JSON.stringify(ends) &&
-        (antes.embOrigem || antes.logisticaPendente)) {
-      d.embarques = antes.embarques || [];
-      d.embOrigem = antes.embOrigem || '';
-      d.embSesc = antes.embSesc || '';
-      d.fim = antes.fim || '';
-      d.busLivreHora = antes.busLivreHora || '';
-      d.busLivreEndereco = antes.busLivreEndereco || '';
-      d.logisticaManual = !!antes.logisticaManual;
-      d.logisticaPendente = !!antes.logisticaPendente;
-      d.logisticaMotivo = antes.logisticaMotivo || '';
       return '';
     }
     if (!window.painelLogistica) return 'Não consegui calcular o trajeto agora.';
