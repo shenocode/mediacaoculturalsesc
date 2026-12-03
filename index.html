@@ -1023,6 +1023,8 @@ function relCharts(ag,re,cancel,ofi){
  add('dia','Dia da semana','grupos',relFatias(ag,x=>{const p=String(x.data||'').split('-');if(p.length<3)return '';const d=new Date(+p[0],(+p[1]||1)-1,+p[2]||1);return DIAS[d.getDay()]||''},()=>1));
  const pcd=ag.filter(x=>String(x.pcd||'').trim()).length;
  if(pcd)add('acessibilidade','Acessibilidade','grupos',[{label:'Com registro de pessoas com deficiência',n:pcd},{label:'Sem esse registro',n:Math.max(0,ag.length-pcd)}].filter(s=>s.n));
+ add('onibus','Visitas com ônibus do Sesc ('+(re.length?'realizadas':'previstas')+')','grupos',relFatias(base,x=>ehBus(x)?'Com ônibus do Sesc':'Sem ônibus do Sesc',()=>1));
+ add('onibusPes','Pessoas com ônibus do Sesc ('+quem+')','pessoas',relFatias(base,x=>ehBus(x)?'Com ônibus do Sesc':'Sem ônibus do Sesc',pessoas));
  add('publico','Público-alvo das oficinas','oficinas',relFatias(ofi,x=>x.publico,()=>1));
  return charts;
 }
@@ -1053,10 +1055,12 @@ const REL_GRAF=[
  {id:'situacao',label:'Situação dos grupos'},
  {id:'dia',label:'Dia da semana'},
  {id:'acessibilidade',label:'Acessibilidade'},
+ {id:'onibus',label:'Visitas com ônibus do Sesc'},
+ {id:'onibusPes',label:'Pessoas com ônibus do Sesc'},
  {id:'publico',label:'Público das oficinas'}
 ];
 const REL_SEM=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
-const REL_TIT={eye:'Mediação cultural | Educativo Sesc',titulo:'Relatório de mediação','tit-grp':'Visitas de grupos/agendamentos','tit-esp':'Ativações livres do educativo','tit-graf':'Gráficos','tit-cad':'Resumo caderno de estudos da semana'};
+const REL_TIT={eye:'Mediação cultural | Educativo Sesc',titulo:'Relatório de mediação','tit-grp':'Visitas de grupos/agendamentos','tit-esp':'Ativações livres do educativo','tit-bus':'Visitas com ônibus do Sesc','tit-graf':'Gráficos','tit-cad':'Resumo caderno de estudos da semana'};
 let REL_CAD=[];
 const REL_PLANILHA='https://docs.google.com/spreadsheets/d/1TNRULU_r1wCQIh7D7bUsktIeIF7J68FtGPWLgtqeZc4/edit';
 window.painelPlanilhaAviso=function(msg){if(msg)toast(msg)};
@@ -1091,6 +1095,7 @@ function relCampos(){
   livre:ler('livre')!=null?ler('livre'):(ui.livre||''),
   titGrp:pick('tit-grp','titGrp',REL_TIT['tit-grp']),
   titEsp:pick('tit-esp','titEsp',REL_TIT['tit-esp']),
+  titBus:pick('tit-bus','titBus',REL_TIT['tit-bus']),
   titGraf:pick('tit-graf','titGraf',REL_TIT['tit-graf']),
   titCad:pick('tit-cad','titCad',REL_TIT['tit-cad'])
  };
@@ -1109,6 +1114,8 @@ function relUiSave(extra){
   livre:prev.livre||'',
   titGrp:prev.titGrp||REL_TIT['tit-grp'],
   titEsp:prev.titEsp||REL_TIT['tit-esp'],
+  titBus:prev.titBus||REL_TIT['tit-bus'],
+  showBus:$('#rbus')?($('#rbus').checked?1:0):(prev.showBus?1:0),
   titGraf:prev.titGraf||REL_TIT['tit-graf'],
   titCad:prev.titCad||REL_TIT['tit-cad'],
   showCad:$('#rcad')?($('#rcad').checked?1:0):(prev.showCad?1:0),
@@ -1243,6 +1250,21 @@ function relTabelaHTML(kind,f,t,titulo,all,map,oculto){
  const field=kind==='grp'?'tit-grp':'tit-esp';
  return '<section data-sec="'+kind+'"'+(oculto?' hidden':'')+'><h2 contenteditable="true" data-field="'+field+'">'+esc(titulo||REL_TIT[field])+'</h2><table class=rdias><thead><tr><th>Data</th><th>Dia da semana</th><th class=qtd>Pessoas</th><th>Observação</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><td colspan=2>Total</td><td class=qtd data-total>'+tot+'</td><td></td></tr></tfoot></table></section>';
 }
+function relBusMap(re){
+ const by=new Map();
+ (re||[]).forEach(x=>{if(!x.data||!ehBus(x))return;const o=by.get(x.data)||{ag:0,pes:0};o.ag+=1;const n=+x.alunos;o.pes+=isNaN(n)?0:n;by.set(x.data,o)});
+ return by;
+}
+function relBusLinhas(f,t){
+ const map=relBusMap(relBase(f,t).re);
+ let ta=0,tp=0;
+ const rows=relDias(f,t).map(d=>{const o=map.get(d)||{ag:0,pes:0};ta+=o.ag;tp+=o.pes;return '<tr data-bdia="'+d+'"><td class=dia>'+esc(relData(d))+'</td><td class=sem>'+esc(relSemana(d))+'</td><td class=qtd>'+o.ag+'</td><td class=qtd>'+o.pes+'</td></tr>'}).join('');
+ return {rows,foot:'<tr><td colspan=2>Total</td><td class=qtd data-total-ag>'+ta+'</td><td class=qtd data-total-pes>'+tp+'</td></tr>',ta,tp};
+}
+function relBusHTML(f,t,titulo,oculto){
+ const b=relBusLinhas(f,t);
+ return '<section data-sec="bus"'+(oculto?' hidden':'')+'><h2 contenteditable="true" data-field="tit-bus">'+esc(titulo||REL_TIT['tit-bus'])+'</h2><table class="rdias rbus"><thead><tr><th>Data</th><th>Dia da semana</th><th class=qtd>Agendamentos</th><th class=qtd>Pessoas</th></tr></thead><tbody>'+b.rows+'</tbody><tfoot>'+b.foot+'</tfoot></table></section>';
+}
 function relBlocoTexto(field,texto,placeholder){
  const vazio=!String(texto||'').trim();
  return '<p class="livre'+(vazio?' vazio':'')+'" contenteditable="true" data-field="'+field+'" data-placeholder="'+esc(placeholder)+'">'+(vazio?'':relHtmlTexto(texto))+'</p>';
@@ -1318,26 +1340,28 @@ function relDocInner(f,t,campos,charts,vis){
   +relBlocoTexto('intro',campos.intro,'Texto de abertura. Entra no PDF quando você escrever.')
   +relTabelaHTML('grp',f,t,campos.titGrp,all,map,!!(vis&&!vis.grp))
   +relTabelaHTML('esp',f,t,campos.titEsp,all,map,!!(vis&&!vis.esp))
+  +relBusHTML(f,t,campos.titBus,!(vis&&vis.bus))
   +relBlocoTexto('livre',campos.livre,'Texto livre antes dos gráficos. Entra no PDF quando você escrever.')
   +'<section data-sec=graf'+(pies.length?'':' hidden')+'><h2 contenteditable="true" data-field=tit-graf>'+esc(campos.titGraf||REL_TIT['tit-graf'])+'</h2><div class=pies>'+pies.map(relPieHTML).join('')+'</div></section>'
   +relCadHTML(cadItens,campos.titCad,!(vis&&vis.cad),f,t);
 }
 function relCompHTML(ui,f,t){
  const charts=ui.charts||{};
- const gOn=ui.showGrp==null||!!ui.showGrp,eOn=ui.showEsp==null||!!ui.showEsp,cOn=!!ui.showCad;
+ const gOn=ui.showGrp==null||!!ui.showGrp,eOn=ui.showEsp==null||!!ui.showEsp,cOn=!!ui.showCad,bOn=!!ui.showBus;
  const boxes=REL_GRAF.map(g=>'<label><input type=checkbox data-rchart="'+g.id+'" '+(charts[g.id]?'checked':'')+'><span>'+esc(g.label)+'</span></label>').join('');
- return '<div class=rcomp><div class=rcomp-h><b>O que entra neste relatório</b></div><p class=d>As duas tabelas já vêm marcadas. Cada uma lista data, dia da semana, pessoas e observação. Os gráficos ficam à parte e saem depois das tabelas. O caderno de estudos da semana traz as anotações salvas de cada membro no período.</p><div class=rcomp-ops><label><input type=checkbox id=rgrp '+(gOn?'checked':'')+'><span>Visitas de grupos/agendamentos<small>Soma das pessoas nos agendamentos realizados</small></span></label><label><input type=checkbox id=resp '+(eOn?'checked':'')+'><span>Ativações livres do educativo<small>Números lançados na tabela de cima</small></span></label><label><input type=checkbox id=rcad '+(cOn?'checked':'')+'><span>Resumo caderno de estudos da semana (todos os membros)<small>Anotações salvas no caderno Estudos da Semana no período</small></span></label></div><div class=rcomp-g><b>Gráficos</b><div class=rcomp-ops>'+boxes+'</div><p class=d id=rel-graf-hint>'+esc(relHintTexto(f,t,charts))+'</p></div></div>';
+ return '<div class=rcomp><div class=rcomp-h><b>O que entra neste relatório</b></div><p class=d>As duas primeiras tabelas já vêm marcadas. Elas listam data, dia da semana, pessoas e observação. A tabela do ônibus do Sesc é opcional e lista os agendamentos e as pessoas de cada dia. Os gráficos ficam à parte e saem depois das tabelas. O caderno de estudos da semana traz as anotações salvas de cada membro no período.</p><div class=rcomp-ops><label><input type=checkbox id=rgrp '+(gOn?'checked':'')+'><span>Visitas de grupos/agendamentos<small>Soma das pessoas nos agendamentos realizados</small></span></label><label><input type=checkbox id=resp '+(eOn?'checked':'')+'><span>Ativações livres do educativo<small>Números lançados na tabela de cima</small></span></label><label><input type=checkbox id=rbus '+(bOn?'checked':'')+'><span>Ônibus do Sesc: agendamentos e pessoas<small>Visitas realizadas com ônibus do Sesc, por dia</small></span></label><label><input type=checkbox id=rcad '+(cOn?'checked':'')+'><span>Resumo caderno de estudos da semana (todos os membros)<small>Anotações salvas no caderno Estudos da Semana no período</small></span></label></div><div class=rcomp-g><b>Gráficos</b><div class=rcomp-ops>'+boxes+'</div><p class=d id=rel-graf-hint>'+esc(relHintTexto(f,t,charts))+'</p></div></div>';
 }
 function relVisDoUI(ui){
- return {grp:ui.showGrp==null||!!ui.showGrp,esp:ui.showEsp==null||!!ui.showEsp,cad:!!ui.showCad,cadItens:REL_CAD};
+ return {grp:ui.showGrp==null||!!ui.showGrp,esp:ui.showEsp==null||!!ui.showEsp,bus:!!ui.showBus,cad:!!ui.showCad,cadItens:REL_CAD};
 }
 function relAplicarVis(){
  const doc=$('#rel-doc');if(!doc)return;
- const g=$('#rgrp'),e=$('#resp'),c=$('#rcad');
- const gs=doc.querySelector('[data-sec=grp]'),es=doc.querySelector('[data-sec=esp]'),cs=doc.querySelector('[data-sec=cad]');
+ const g=$('#rgrp'),e=$('#resp'),c=$('#rcad'),bu=$('#rbus');
+ const gs=doc.querySelector('[data-sec=grp]'),es=doc.querySelector('[data-sec=esp]'),cs=doc.querySelector('[data-sec=cad]'),bs=doc.querySelector('[data-sec=bus]');
  if(gs)gs.hidden=!(g&&g.checked);
  if(es)es.hidden=!(e&&e.checked);
  if(cs)cs.hidden=!(c&&c.checked);
+ if(bs)bs.hidden=!(bu&&bu.checked);
  relPintarGraficos();
  const hint=$('#rel-graf-hint');
  if(hint){const p=relPeriodoOK(),charts=relChartsUI()||{};hint.textContent=relHintTexto(p.f,p.t,charts)}
@@ -1377,6 +1401,7 @@ function relSyncNums(){
   const n=String(map.get(d)||0);if(el.textContent!==n)el.textContent=n;
  });
  relAtualizarTotal('grp');
+ {const bt=doc.querySelector('table.rbus');if(bt){const b=relBusLinhas(p.f,p.t);bt.querySelector('tbody').innerHTML=b.rows;bt.querySelector('tfoot').innerHTML=b.foot}}
  relPintarGraficos();
  const hint=$('#rel-graf-hint');
  if(hint)hint.textContent=relHintTexto(p.f,p.t,relChartsUI()||{});
@@ -1400,7 +1425,7 @@ function relMontarTela(opt){
  const campos=opt.campos||relCampos();
  const p=relPeriodoOK();
  if(!p.ok){lanc.innerHTML='<p class=mut>'+esc(p.msg)+'</p>';doc.innerHTML='<p class=mut>'+esc(p.msg)+'</p>';doc.dataset.nota=nota;return}
- const marcado={grp:$('#rgrp')?$('#rgrp').checked:true,esp:$('#resp')?$('#resp').checked:true,cad:$('#rcad')?$('#rcad').checked:false,cadItens:REL_CAD};
+ const marcado={grp:$('#rgrp')?$('#rgrp').checked:true,esp:$('#resp')?$('#resp').checked:true,cad:$('#rcad')?$('#rcad').checked:false,bus:$('#rbus')?$('#rbus').checked:false,cadItens:REL_CAD};
  lanc.innerHTML=relLancamentoHTML(p.f,p.t);
  doc.innerHTML=relDocInner(p.f,p.t,campos,relChartsUI()||relUiLoad().charts||{},marcado);
  doc.dataset.nota=nota;
@@ -1461,7 +1486,7 @@ async function relPdfBlob(){
 function relSnapshot(){
  relLerLinhas();
  const p=relPeriodoOK(),campos=relCampos(),charts=relChartsUI()||{};
- const showGrp=$('#rgrp')&&$('#rgrp').checked?1:0,showEsp=$('#resp')&&$('#resp').checked?1:0,showCad=$('#rcad')&&$('#rcad').checked?1:0;
+ const showGrp=$('#rgrp')&&$('#rgrp').checked?1:0,showEsp=$('#resp')&&$('#resp').checked?1:0,showCad=$('#rcad')&&$('#rcad').checked?1:0,showBus=$('#rbus')&&$('#rbus').checked?1:0;
  const all=relDiaAll(),map=p.ok?relGruposMap(relBase(p.f,p.t).re):new Map(),dias={};
  if(p.ok)relDias(p.f,p.t).forEach(d=>{
   const s=Object.assign({esp:0,espObs:'',grp:0,grpManual:0,grpObs:''},all[d]||{});
@@ -1469,16 +1494,18 @@ function relSnapshot(){
  });
  let totGrp=0,totEsp=0;
  Object.keys(dias).forEach(d=>{totGrp+=dias[d].grp;totEsp+=dias[d].esp});
+ const bus=p.ok?relBusLinhas(p.f,p.t):{ta:0,tp:0},totBusAg=bus.ta,totBusPes=bus.tp;
  const cadLista=showCad?(REL_CAD||[]).map(m=>({owner:m.owner,nome:m.nome||'',email:m.email||'',texto:m.texto||'',ts:m.ts||0,criado:m.criado||m.ts||0,titulo:m.titulo||'',entry_id:m.entry_id||null})):[];
  const cadernos=showCad?relCadNoPeriodo(cadLista,p.f,p.t):[];
  const totCad=cadernos.filter(m=>String(m.texto||'').trim()).length;
  const membrosCad=new Set(cadernos.map(m=>String(m.owner||m.email||m.nome||''))).size;
- return Object.assign({de:p.f,ate:p.t,showGrp,showEsp,showCad,charts,dias,totGrp,totEsp,cadernos,totCad,membrosCad},campos);
+ return Object.assign({de:p.f,ate:p.t,showGrp,showEsp,showBus,totBusAg,totBusPes,showCad,charts,dias,totGrp,totEsp,cadernos,totCad,membrosCad},campos);
 }
 function relResumo(snap){
  const partes=[];
  if(snap.showGrp!==0)partes.push('Visitas de grupos/agendamentos: '+snap.totGrp+' pessoas');
  if(snap.showEsp!==0)partes.push('Ativações livres do educativo: '+snap.totEsp+' pessoas');
+ if(snap.showBus)partes.push('Ônibus do Sesc: '+(snap.totBusAg||0)+' agendamentos, '+(snap.totBusPes||0)+' pessoas');
  if(snap.showCad)partes.push('Caderno Estudos da Semana: '+(snap.totCad||0)+' anotações'+(snap.membrosCad?' de '+snap.membrosCad+' membros':''));
  return partes.join('. ')+(partes.length?'.':'');
 }
@@ -1494,6 +1521,7 @@ function relAbrirPrep(i){
  if($('#rf'))$('#rf').value=f;if($('#rt'))$('#rt').value=t;
  if($('#rgrp'))$('#rgrp').checked=r.showGrp!==0;
  if($('#resp'))$('#resp').checked=r.showEsp!==0;
+ if($('#rbus'))$('#rbus').checked=!!r.showBus;
  if($('#rcad'))$('#rcad').checked=!!r.showCad;
  if(Array.isArray(r.cadernos))REL_CAD=r.cadernos.map(m=>({owner:m.owner,nome:m.nome||'',email:m.email||'',texto:m.texto||'',ts:m.ts||0,criado:m.criado||m.ts||0,titulo:m.titulo||'',entry_id:m.entry_id||null}));
  const charts=r.charts||{};
@@ -1643,7 +1671,7 @@ document.addEventListener('change',e=>{
   relLerLinhas();relMontarTela();return;
  }
  if(t.id=='rcad'){ (async()=>{ if(t.checked){ try{toast('Carregando cadernos…');await relCadCarregar(true);relMontarTela();relUiSave();toast('Cadernos incluídos no relatório')} catch(er){t.checked=false;relAplicarVis();relUiSave();toast(ER(er))} return; } relAplicarVis();relUiSave(); })(); return; }
- if(t.id=='rgrp'||t.id=='resp'||(t.dataset&&t.dataset.rchart)){relAplicarVis();relUiSave()}
+ if(t.id=='rgrp'||t.id=='resp'||t.id=='rbus'||(t.dataset&&t.dataset.rchart)){relAplicarVis();relUiSave()}
 });
 
 function wa(){if(SOGAL)return;const n=((S.cfg||{}).whats||{}).num;let a=$('#wa');if(!n){a&&a.remove();return}if(!a){a=document.createElement('a');a.id='wa';a.target='_blank';a.rel='noopener';a.setAttribute('aria-label','Falar com a supervisão');a.innerHTML='<span>Falar com a supervisão</span>';document.body.append(a)}a.href='https://wa.me/'+n+'?text='+encodeURIComponent('Olá! Sou da equipe de mediação da exposição Letras & Filetes e preciso de apoio.')}
