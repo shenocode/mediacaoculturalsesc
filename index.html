@@ -1115,7 +1115,7 @@ function relUiSave(extra){
   titGrp:prev.titGrp||REL_TIT['tit-grp'],
   titEsp:prev.titEsp||REL_TIT['tit-esp'],
   titBus:prev.titBus||REL_TIT['tit-bus'],
-  showBus:$('#rbus')?($('#rbus').checked?1:0):(prev.showBus?1:0),
+  showBus:$('#rbus')?($('#rbus').checked?1:0):(prev.showBus==null?1:(prev.showBus?1:0)),
   titGraf:prev.titGraf||REL_TIT['tit-graf'],
   titCad:prev.titCad||REL_TIT['tit-cad'],
   showCad:$('#rcad')?($('#rcad').checked?1:0):(prev.showCad?1:0),
@@ -1340,19 +1340,19 @@ function relDocInner(f,t,campos,charts,vis){
   +relBlocoTexto('intro',campos.intro,'Texto de abertura. Entra no PDF quando você escrever.')
   +relTabelaHTML('grp',f,t,campos.titGrp,all,map,!!(vis&&!vis.grp))
   +relTabelaHTML('esp',f,t,campos.titEsp,all,map,!!(vis&&!vis.esp))
-  +relBusHTML(f,t,campos.titBus,!(vis&&vis.bus))
+  +relBusHTML(f,t,campos.titBus,!!(vis&&!vis.bus))
   +relBlocoTexto('livre',campos.livre,'Texto livre antes dos gráficos. Entra no PDF quando você escrever.')
   +'<section data-sec=graf'+(pies.length?'':' hidden')+'><h2 contenteditable="true" data-field=tit-graf>'+esc(campos.titGraf||REL_TIT['tit-graf'])+'</h2><div class=pies>'+pies.map(relPieHTML).join('')+'</div></section>'
   +relCadHTML(cadItens,campos.titCad,!(vis&&vis.cad),f,t);
 }
 function relCompHTML(ui,f,t){
  const charts=ui.charts||{};
- const gOn=ui.showGrp==null||!!ui.showGrp,eOn=ui.showEsp==null||!!ui.showEsp,cOn=!!ui.showCad,bOn=!!ui.showBus;
+ const gOn=ui.showGrp==null||!!ui.showGrp,eOn=ui.showEsp==null||!!ui.showEsp,cOn=!!ui.showCad,bOn=ui.showBus==null||!!ui.showBus;
  const boxes=REL_GRAF.map(g=>'<label><input type=checkbox data-rchart="'+g.id+'" '+(charts[g.id]?'checked':'')+'><span>'+esc(g.label)+'</span></label>').join('');
  return '<div class=rcomp><div class=rcomp-h><b>O que entra neste relatório</b></div><p class=d>As duas primeiras tabelas já vêm marcadas. Elas listam data, dia da semana, pessoas e observação. A tabela do ônibus do Sesc é opcional e lista os agendamentos e as pessoas de cada dia. Os gráficos ficam à parte e saem depois das tabelas. O caderno de estudos da semana traz as anotações salvas de cada membro no período.</p><div class=rcomp-ops><label><input type=checkbox id=rgrp '+(gOn?'checked':'')+'><span>Visitas de grupos/agendamentos<small>Soma das pessoas nos agendamentos realizados</small></span></label><label><input type=checkbox id=resp '+(eOn?'checked':'')+'><span>Ativações livres do educativo<small>Números lançados na tabela de cima</small></span></label><label><input type=checkbox id=rbus '+(bOn?'checked':'')+'><span>Ônibus do Sesc: agendamentos e pessoas<small>Visitas realizadas com ônibus do Sesc, por dia</small></span></label><label><input type=checkbox id=rcad '+(cOn?'checked':'')+'><span>Resumo caderno de estudos da semana (todos os membros)<small>Anotações salvas no caderno Estudos da Semana no período</small></span></label></div><div class=rcomp-g><b>Gráficos</b><div class=rcomp-ops>'+boxes+'</div><p class=d id=rel-graf-hint>'+esc(relHintTexto(f,t,charts))+'</p></div></div>';
 }
 function relVisDoUI(ui){
- return {grp:ui.showGrp==null||!!ui.showGrp,esp:ui.showEsp==null||!!ui.showEsp,bus:!!ui.showBus,cad:!!ui.showCad,cadItens:REL_CAD};
+ return {grp:ui.showGrp==null||!!ui.showGrp,esp:ui.showEsp==null||!!ui.showEsp,bus:ui.showBus==null||!!ui.showBus,cad:!!ui.showCad,cadItens:REL_CAD};
 }
 function relAplicarVis(){
  const doc=$('#rel-doc');if(!doc)return;
@@ -1425,7 +1425,7 @@ function relMontarTela(opt){
  const campos=opt.campos||relCampos();
  const p=relPeriodoOK();
  if(!p.ok){lanc.innerHTML='<p class=mut>'+esc(p.msg)+'</p>';doc.innerHTML='<p class=mut>'+esc(p.msg)+'</p>';doc.dataset.nota=nota;return}
- const marcado={grp:$('#rgrp')?$('#rgrp').checked:true,esp:$('#resp')?$('#resp').checked:true,cad:$('#rcad')?$('#rcad').checked:false,bus:$('#rbus')?$('#rbus').checked:false,cadItens:REL_CAD};
+ const marcado={grp:$('#rgrp')?$('#rgrp').checked:true,esp:$('#resp')?$('#resp').checked:true,cad:$('#rcad')?$('#rcad').checked:false,bus:$('#rbus')?$('#rbus').checked:true,cadItens:REL_CAD};
  lanc.innerHTML=relLancamentoHTML(p.f,p.t);
  doc.innerHTML=relDocInner(p.f,p.t,campos,relChartsUI()||relUiLoad().charts||{},marcado);
  doc.dataset.nota=nota;
