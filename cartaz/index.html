@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cartaz A4 · Programa educativo · Letras &amp; Filetes</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,11 +30,13 @@
     gap: 12px;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 16px;
+    flex-wrap: wrap;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
     background: var(--navy);
     color: #fff;
     font: 800 13px/1.2 Nunito, sans-serif;
   }
+  .bar span { flex: 1 1 12rem; min-width: 0; line-height: 1.25; }
   .bar button {
     background: var(--yel);
     color: var(--navy);
@@ -42,7 +44,11 @@
     border-radius: 999px;
     font: 800 13px Nunito, sans-serif;
     padding: 8px 14px;
+    min-height: 44px;
     cursor: pointer;
+  }
+  @media (max-width: 520px) {
+    .bar button { white-space: nowrap; font-size: 12px; padding: 8px 12px; }
   }
   .stage {
     display: flex;

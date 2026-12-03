@@ -1,4 +1,4 @@
-/* Inscrição pública do Encontro Letras & Filetes e a área da supervisão em Gestão. */
+/* Inscrição pública do Encontro Letras & Filetes e a área da supervisão no Programa Educativo. */
 (function () {
   'use strict';
   var API = {};
