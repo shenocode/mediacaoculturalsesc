@@ -345,6 +345,31 @@
     + '#pm-login .m{min-height:20px;font-size:14px;color:#b3261e;margin:8px 0 0}';
   function el(h) { var d = document.createElement('div'); d.innerHTML = h; return d.firstChild; }
 
+  /* ---------- olho: mostrar/ocultar a senha digitada (todo campo de senha) ---------- */
+  var EYE_ON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var EYE_OFF = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10.5 7 10.5 7a17 17 0 0 1-3.2 3.9M6.4 6.4A17 17 0 0 0 1.5 12S5.5 19 12 19c1.7 0 3.2-.4 4.5-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+  var eyeCss = '.pw-w{position:relative;display:block;width:100%}.pw-w>input{padding-right:48px!important}'
+    + '.pw-w>.pw-eye{position:absolute;top:0;right:2px;width:44px;min-width:0;padding:0;margin:0;border:0;border-radius:10px;background:none;color:#6b6858;cursor:pointer;display:flex;align-items:center;justify-content:center}'
+    + '#pm-login .pw-w>.pw-eye{width:44px;margin:0;background:none;color:#6b6858}';
+  function eyeify(inp) {
+    if (!inp || inp.dataset.pwEye || inp.type !== 'password') return;
+    inp.dataset.pwEye = '1';
+    var w = document.createElement('span'); w.className = 'pw-w';
+    inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'pw-eye';
+    function paint(show) { b.innerHTML = show ? EYE_OFF : EYE_ON; b.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha'); b.setAttribute('aria-pressed', show ? 'true' : 'false'); }
+    paint(false);
+    b.onclick = function (e) { e.preventDefault(); var show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; paint(show); inp.focus(); };
+    w.appendChild(b);
+    var h = inp.offsetHeight; if (h) b.style.height = h + 'px';
+  }
+  function eyeScan(root) { (root || document).querySelectorAll('input[type=password]').forEach(eyeify); }
+  (function () {
+    var st = document.createElement('style'); st.id = 'pw-eye-css'; st.textContent = eyeCss; document.head.appendChild(st);
+    new MutationObserver(function () { eyeScan(); }).observe(document.documentElement, { childList: true, subtree: true });
+    eyeScan();
+  })();
+
   function showLogin(msg) {
     var old = document.getElementById('pm-login'); if (old) old.remove();
     if (!document.getElementById('pm-css')) { var s = document.createElement('style'); s.id = 'pm-css'; s.textContent = css; document.head.appendChild(s); }
