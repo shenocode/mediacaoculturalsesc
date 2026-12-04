@@ -581,11 +581,13 @@ async function calcularUm(
   alunos: string,
   transporte: string,
   ignoreId: string,
+  foraDaLista = false,
 ): Promise<Resultado> {
   const H = toMin(hora);
   if (H == null) return vazio({ motivo: "Escolha um horário da lista." });
   const lista = horariosDia(cfg, dia);
-  if (!lista.includes(hora)) return vazio({ motivo: "Esse horário não está aberto neste dia." });
+  // Supervisão logada pode calcular fora da lista (ex.: 08:30). Ver horarioLivreSupervisao().
+  if (!foraDaLista && !lista.includes(hora)) return vazio({ motivo: "Esse horário não está aberto neste dia." });
   const outras = visitas.filter((v) => v.data === dia && v.id !== ignoreId);
   if (outras.some((v) => ocupaHorario(v, hora, cfg.durPadrao))) {
     return vazio({ motivo: "Esse horário já está reservado." });
@@ -702,6 +704,27 @@ async function calcularUm(
     return vazio({ motivo: curto, ...base });
   }
   return { ok: true, pendente: false, motivo: "", ...base };
+}
+
+/**
+ * Cálculo do ônibus em horários fora da lista, só para supervisão/equipe com login.
+ * O formulário público nunca usa isto. Para desligar sem mexer no código:
+ * defina o secret LOGISTICA_HORARIO_LIVRE=off na função (ou reverta o PR).
+ */
+// deno-lint-ignore no-explicit-any
+async function horarioLivreSupervisao(
+  admin: any,
+  req: Request,
+): Promise<boolean> {
+  if ((Deno.env.get("LOGISTICA_HORARIO_LIVRE") || "").toLowerCase() === "off") return false;
+  const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!jwt || jwt === (Deno.env.get("SUPABASE_ANON_KEY") || "")) return false;
+  const { data: authData, error } = await admin.auth.getUser(jwt);
+  const uid = authData?.user?.id || "";
+  if (error || !uid) return false;
+  const { data: perfil } = await admin.from("profiles").select("role").eq("id", uid).maybeSingle();
+  const papel = String(perfil?.role || "");
+  return papel === "supervisao" || papel === "equipe";
 }
 
 Deno.serve(async (req) => {
@@ -857,7 +880,10 @@ Deno.serve(async (req) => {
   if (!DIA.test(dia)) return json({ error: "Informe a data." }, 400);
   if (!horaOk(hora)) return json({ error: "Escolha um horário." }, 400);
 
-  const resultado = await calcularUm(key, cfg, visitas, dia, hora, enderecos, alunos, transporte, ignoreId);
+  const foraDaLista = acao === "calcular" && body.horarioLivre === true
+    ? await horarioLivreSupervisao(admin, req)
+    : false;
+  const resultado = await calcularUm(key, cfg, visitas, dia, hora, enderecos, alunos, transporte, ignoreId, foraDaLista);
   const alternativas: string[] = [];
   if (transporte === "Ônibus do Sesc" && !resultado.ok && !resultado.pendente) {
     for (const h of horariosDia(cfg, dia)) {
