@@ -7,5 +7,8 @@ window.PAINEL_CONFIG = {
   BUCKET: 'midia',
   // Cota do Supabase: enquanto true, o envio de fotos/vídeos para a galeria fica desativado (e a geração automática de miniaturas pausa).
   // Para reativar, troque por false.
-  UPLOAD_GALERIA_BLOQUEADO: false
+  UPLOAD_GALERIA_BLOQUEADO: false,
+  // Enquanto as regras de horário são definidas: true = a supervisão salva a visita no horário escolhido,
+  // sem bloqueio do cálculo do ônibus. Para voltar ao bloqueio, troque por false.
+  AGENDAMENTO_HORARIO_LIVRE: true
 };

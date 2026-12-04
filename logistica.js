@@ -86,6 +86,21 @@
     clearTimeout(avisar._t);
     avisar._t = setTimeout(function () { t.style.display = 'none'; }, 4600);
   }
+  // Fase de definição das regras de horário: a supervisão pode salvar a visita no horário que escolher,
+  // sem o bloqueio do cálculo do ônibus (horário reservado, ônibus não chega a tempo etc.).
+  // Para voltar ao bloqueio: AGENDAMENTO_HORARIO_LIVRE: false em config.js.
+  function horarioLivre() {
+    var c = window.PAINEL_CONFIG || {};
+    return c.AGENDAMENTO_HORARIO_LIVRE === true && supervision();
+  }
+  function semBloqueio(d, motivo) {
+    d.logisticaPendente = true;
+    d.logisticaMotivo = motivo || '';
+    d.embOrigem = '';
+    d.embSesc = '';
+    d.embarques = [];
+    return '';
+  }
   function supervision() { return !!(window.__logEd && window.__logEd()); }
 
   function rowEnd(valor) {
@@ -320,6 +335,7 @@
       d.embarques = [{ endereco: ends[0], hora: d.embOrigem }];
       d.busLivreHora = d.embSesc;
       d.busLivreEndereco = ends[0];
+      if (horarioLivre() && (!d.embOrigem || !d.embSesc)) { d.logisticaManual = false; return semBloqueio(d, 'Horário definido pela supervisão, embarque a confirmar.'); }
       if (!d.embOrigem || !d.embSesc) return 'Informe o embarque e a volta, ou desmarque o ajuste manual para o sistema calcular.';
       if (d.hora && d.fim && d.fim <= d.hora) return 'O fim da mediação precisa ser depois do início';
       return '';
@@ -344,7 +360,7 @@
       d.logisticaMotivo = antes.logisticaMotivo || '';
       return '';
     }
-    if (!window.painelLogistica) return 'Não consegui calcular o trajeto agora.';
+    if (!window.painelLogistica) return horarioLivre() ? semBloqueio(d, 'Trajeto não calculado.') : 'Não consegui calcular o trajeto agora.';
     var r;
     try {
       r = await window.painelLogistica({
@@ -352,7 +368,7 @@
         transporte: 'Ônibus do Sesc', ignoreId: f.dataset.vid || ''
       });
     } catch (e) {
-      return 'Não consegui calcular o trajeto. Tente de novo ou ajuste os horários à mão.';
+      return horarioLivre() ? semBloqueio(d, 'Trajeto não calculado.') : 'Não consegui calcular o trajeto. Tente de novo ou ajuste os horários à mão.';
     }
     pintar(f, r, d.hora);
     var reserva = OCUPA[d.status || 'Agendado'];
@@ -361,10 +377,10 @@
       d.logisticaMotivo = r.motivo || '';
       d.embOrigem = '';
       d.embSesc = '';
-      if (reserva) return (r.motivo || 'O tempo de deslocamento ainda não foi calculado.') + ' Reserve só quando o horário estiver calculado, ou ajuste à mão.';
+      if (reserva && !horarioLivre()) return (r.motivo || 'O tempo de deslocamento ainda não foi calculado.') + ' Reserve só quando o horário estiver calculado, ou ajuste à mão.';
       return '';
     }
-    if (!r.ok) return r.motivo || 'O ônibus não chega a tempo neste horário.';
+    if (!r.ok) return horarioLivre() ? semBloqueio(d, r.motivo || 'Horário definido pela supervisão.') : (r.motivo || 'O ônibus não chega a tempo neste horário.');
     d.embarques = r.embarques || [];
     d.embOrigem = r.embOrigem || '';
     d.embSesc = r.embSesc || '';
