@@ -298,7 +298,7 @@
       var r = await window.painelLogistica({
         acao: 'calcular', data: dia, hora: hora, enderecos: enderecos,
         alunos: f.elements.alunos ? f.elements.alunos.value : '',
-        transporte: 'Ônibus do Sesc', ignoreId: f.dataset.vid || ''
+        transporte: 'Ônibus do Sesc', ignoreId: f.dataset.vid || '', horarioLivre: horarioLivre()
       });
       pintar(f, r, hora);
     } catch (e) {
@@ -365,7 +365,7 @@
     try {
       r = await window.painelLogistica({
         acao: 'calcular', data: d.data, hora: d.hora, enderecos: ends, alunos: d.alunos || '',
-        transporte: 'Ônibus do Sesc', ignoreId: f.dataset.vid || ''
+        transporte: 'Ônibus do Sesc', ignoreId: f.dataset.vid || '', horarioLivre: horarioLivre()
       });
     } catch (e) {
       return horarioLivre() ? semBloqueio(d, 'Trajeto não calculado.') : 'Não consegui calcular o trajeto. Tente de novo ou ajuste os horários à mão.';
