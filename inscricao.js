@@ -67,6 +67,23 @@
     var day = String(d.getDate()).padStart(2, '0');
     return d.getFullYear() + '-' + m + '-' + day;
   }
+  function diasDoMes(mesISO, querSab, querDom) {
+    var p = String(mesISO || '').split('-');
+    if (p.length !== 2) return [];
+    var ano = +p[0];
+    var mes = +p[1] - 1;
+    if (!(ano >= 2020 && ano <= 2100) || mes < 0 || mes > 11) return [];
+    var out = [];
+    for (var dia = 1; dia <= 31; dia++) {
+      var d = new Date(ano, mes, dia, 12);
+      if (d.getMonth() !== mes) break;
+      var w = d.getDay();
+      if ((w === 6 && querSab) || (w === 0 && querDom)) {
+        out.push(ano + '-' + String(mes + 1).padStart(2, '0') + '-' + String(dia).padStart(2, '0'));
+      }
+    }
+    return out;
+  }
   function nid(p) { return p + Math.random().toString(36).slice(2, 8); }
   function cfgBase() {
     var c = API.cfg ? API.cfg() : null;
@@ -125,13 +142,21 @@
   }
   function diasHTML(cfg) {
     var dias = [];
+    var temasPorDia = {};
     (cfg.sessoes || []).forEach(function (s) {
       if (s.data && dias.indexOf(s.data) < 0) dias.push(s.data);
+      var tema = String(s.tema || '').trim();
+      if (s.data && tema) {
+        temasPorDia[s.data] = temasPorDia[s.data] || [];
+        if (temasPorDia[s.data].indexOf(tema) < 0) temasPorDia[s.data].push(tema);
+      }
     });
     dias.sort();
     if (!dias.length) return '<p class=mut>As datas ainda não foram publicadas.</p>';
     return '<label>Dia<select name=dia required><option value="">Escolha o dia</option>' + dias.map(function (d) {
-      return '<option value="' + esc(d) + '">' + esc(dataLonga(d)) + '</option>';
+      var ts = temasPorDia[d] || [];
+      var extra = ts.length === 1 ? ' \u2014 ' + ts[0] : '';
+      return '<option value="' + esc(d) + '">' + esc(dataLonga(d) + extra) + '</option>';
     }).join('') + '</select></label><div class=inshor id=ins-horas><p class=mut>Escolha o dia para ver os horários.</p></div>';
   }
   function perguntasHTML(cfg) {
@@ -385,7 +410,7 @@
     esperandoCfg = !(API.cfg && API.cfg());
     var c = cfgBase();
     var url = linkPublico();
-    el.innerHTML = '<section class=card><h3>Formulário público</h3><p class=d>O link abaixo é o que a pessoa abre. Nome, e-mail, idade, WhatsApp, acompanhantes e a escolha de um dia e um horário ficam fixos. O tema da oficina só aparece no horário quando este campo está preenchido. As inscrições caem na tabela desta página. O e-mail abaixo fica registrado para a supervisão; a pessoa que se inscreve não recebe e-mail, ela vê a confirmação na tela e salva o comprovante.</p><p><a href="' + esc(url) + '" target=_blank rel=noopener>' + esc(url) + '</a></p><p><button type=button class="btn g" data-insact=copiar>Copiar link</button></p>' +
+    el.innerHTML = '<section class=card><h3>Formulário público</h3><p class=d>O link abaixo é o que a pessoa abre. Nome, e-mail, idade, WhatsApp, acompanhantes e a escolha de um dia e um horário ficam fixos. O tema da oficina aparece na escolha do dia (quando o dia tem um só tema) e ao lado do horário, quando este campo está preenchido. As inscrições caem na tabela desta página. O e-mail abaixo fica registrado para a supervisão; a pessoa que se inscreve não recebe e-mail, ela vê a confirmação na tela e salva o comprovante.</p><p><a href="' + esc(url) + '" target=_blank rel=noopener>' + esc(url) + '</a></p><p><button type=button class="btn g" data-insact=copiar>Copiar link</button></p>' +
       '<form id=inscfg><label class=chk style="grid-column:1/-1"><input name=aberta type=checkbox' + (c.aberta ? ' checked' : '') + '> Inscrições abertas</label>' +
       '<label>E-mail que recebe o registro da supervisão<input name=email type=email value="' + esc(c.email) + '"></label>' +
       '<label>WhatsApp para dúvidas no formulário<input name=whats type=tel value="' + esc(whatsTxt(c.whats)) + '"></label>' +
@@ -393,7 +418,7 @@
       '<label>Linha de apoio<input name=subtitulo value="' + esc(c.subtitulo) + '"></label>' +
       '<label>Texto de abertura<textarea name=intro rows=3>' + esc(c.intro) + '</textarea></label>' +
       '<div class=insblk><b>Banner do formulário</b><p class=mut>Foto no topo. Pode enviar um arquivo ou escolher uma imagem da galeria.</p><div class=capacts><input type=file id=ins-file accept="image/*"><button type=button class="btn g" data-insact=galeria>Escolher da galeria</button>' + (c.banner ? '<button type=button class="btn g" data-insact=tirar-banner>Tirar foto</button>' : '') + '</div><input type=hidden name=banner value="' + esc(c.banner) + '"><p class=capprev id=ins-prev' + (c.banner ? '' : ' hidden') + '>' + (c.banner ? '<img src="' + esc(c.banner) + '" alt="">' : '') + '</p></div>' +
-      '<div class=insblk><b>Datas e horários</b><p class=mut>A pessoa escolhe um dia e, em seguida, um horário desse dia. Vagas em branco não limitam o grupo. Para o primeiro fim de semana, indique o sábado: o painel cria os dois dias, cada um com 10h–11h30 e 14h–15h30.</p><div class=insadd><label>Sábado<input type=date id=ins-sab></label><button type=button class="btn g" data-insact=fds>Criar sábado e domingo</button><button type=button class="btn g" data-insact=mais-sessao>Incluir horário</button></div><div id=ins-sessoes>' + c.sessoes.map(sessaoLinha).join('') + '</div></div>' +
+      '<div class=insblk><b>Datas e horários</b><p class=mut>A pessoa escolhe um dia e, em seguida, um horário desse dia. Vagas em branco não limitam o grupo. Para o primeiro fim de semana, indique o sábado: o painel cria os dois dias, cada um com 10h–11h30 e 14h–15h30. Para um mês inteiro, use "Criar no mês": escolha o mês, marque sábados e/ou domingos e os horários.</p><div class=insadd><label>Sábado<input type=date id=ins-sab></label><button type=button class="btn g" data-insact=fds>Criar sábado e domingo</button><button type=button class="btn g" data-insact=mais-sessao>Incluir horário</button></div><div class=insadd><label>Mês<input type=month id=ins-mes></label><label class=chk><input type=checkbox id=ins-rep-sab checked> Sábados</label><label class=chk><input type=checkbox id=ins-rep-dom> Domingos</label><label class=chk><input type=checkbox id=ins-rep-h1 checked> Horário 1</label><input type=time id=ins-rep-h1i value="10:00" aria-label="início do horário 1"><input type=time id=ins-rep-h1f value="11:30" aria-label="fim do horário 1"><label class=chk><input type=checkbox id=ins-rep-h2 checked> Horário 2</label><input type=time id=ins-rep-h2i value="14:00" aria-label="início do horário 2"><input type=time id=ins-rep-h2f value="15:30" aria-label="fim do horário 2"><button type=button class="btn g" data-insact=mes>Criar no mês</button></div><div id=ins-sessoes>' + c.sessoes.map(sessaoLinha).join('') + '</div></div>' +
       '<div class=insblk><b>Perguntas extras</b><p class=mut>Estas perguntas entram no formulário e na planilha. Nome, contato, acompanhantes e horário continuam fixos.</p><div id=ins-pergs>' + c.perguntas.map(perguntaLinha).join('') + '</div><p><button type=button class="btn g" data-insact=mais-pergunta>Incluir pergunta</button></p></div>' +
       '<div class=insblk><button class=btn type=submit>Salvar formulário</button></div></form></section>' +
       '<section class=card id=ins-lista><h3>Inscrições</h3><p class=d>A tabela tem todos os dados. O PDF da recepção leva só o nome e o horário. A planilha abre no Excel.</p><div class=calbar><label>Horário<select id=ins-filtro><option value="">Todos</option></select></label><label>Buscar<input id=ins-busca type=search value="' + esc(BUSCA) + '" placeholder="Nome"></label><label class=chk><input id=ins-oculta type=checkbox' + (OCULTAR ? ' checked' : '') + '> Ocultar canceladas</label><button type=button class="btn g" data-insact=pdf>PDF da recepção</button><button type=button class=btn data-insact=excel>Baixar Excel</button></div><div id=ins-corpo></div></section>';
@@ -663,6 +688,40 @@
       });
       document.getElementById('ins-sessoes').innerHTML = ss2.map(sessaoLinha).join('');
       avisar('Sábado e domingo incluídos. Salve o formulário para publicar.');
+      return;
+    }
+    if (act === 'mes') {
+      e.preventDefault();
+      var mesV = (document.getElementById('ins-mes') || {}).value || '';
+      if (!/^\d{4}-\d{2}$/.test(mesV)) return avisar('Escolha o mês.');
+      var mSab = document.getElementById('ins-rep-sab');
+      var mDom = document.getElementById('ins-rep-dom');
+      var querSab = !!(mSab && mSab.checked);
+      var querDom = !!(mDom && mDom.checked);
+      if (!querSab && !querDom) return avisar('Marque sábados, domingos ou os dois.');
+      var slots = [];
+      [['ins-rep-h1', 'ins-rep-h1i', 'ins-rep-h1f'], ['ins-rep-h2', 'ins-rep-h2i', 'ins-rep-h2f']].forEach(function (ids) {
+        var ck = document.getElementById(ids[0]);
+        if (!ck || !ck.checked) return;
+        slots.push([ (document.getElementById(ids[1]) || {}).value || '', (document.getElementById(ids[2]) || {}).value || '' ]);
+      });
+      if (!slots.length) return avisar('Marque ao menos um horário.');
+      for (var vi = 0; vi < slots.length; vi++) {
+        if (!/^\d{2}:\d{2}$/.test(slots[vi][0]) || !/^\d{2}:\d{2}$/.test(slots[vi][1]) || slots[vi][1] <= slots[vi][0]) return avisar('Revise os horários: o fim precisa ser depois do início.');
+      }
+      var diasMes = diasDoMes(mesV, querSab, querDom);
+      if (!diasMes.length) return avisar('Esse mês não tem os dias marcados.');
+      var ss3 = lerSessoes();
+      var incl = 0;
+      diasMes.forEach(function (dia) {
+        slots.forEach(function (sl) {
+          if (ss3.some(function (s) { return s.data === dia && s.inicio === sl[0]; })) return;
+          ss3.push({ id: nid('s'), data: dia, inicio: sl[0], fim: sl[1], tema: '', vagas: '' });
+          incl++;
+        });
+      });
+      document.getElementById('ins-sessoes').innerHTML = ss3.map(sessaoLinha).join('');
+      avisar(incl ? incl + ' horários incluídos. Salve o formulário para publicar.' : 'Esses dias e horários já estavam na lista.');
       return;
     }
     if (act === 'mais-pergunta') {
