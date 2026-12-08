@@ -13,11 +13,17 @@
   var readyResolve, ready = new Promise(function (r) { readyResolve = r; });
 
   /* ---------- erros no formato que o painel entende (ER) ---------- */
+  function ehSessao(error) {
+    var c = String((error && error.code) || '');
+    var m = String((error && error.message) || '');
+    return c === 'PGRST301' || /jwt expired|invalid refresh token|refresh token not found/i.test(m);
+  }
   function wrap(error) {
     if (!error) return null;
     var e = new Error(error.message || 'erro');
     var c = String(error.code || '');
-    e.code = (c === '42501' || /row-level security|permission denied/i.test(error.message || '')) ? 'not_granted'
+    e.code = ehSessao(error) ? 'sessao'
+           : (c === '42501' || /row-level security|permission denied/i.test(error.message || '')) ? 'not_granted'
            : (c === 'P0002') ? 'not_granted'
            : (c === '22023' || c === '22P02' || c === '23502') ? 'invalid_argument'
            : (c === '53300' || c === '54000') ? 'resource_exhausted'
@@ -25,6 +31,18 @@
     return e;
   }
   async function ok(p) { var r = await p; if (r.error) throw wrap(r.error); return r; }
+  /* Se a chamada falha por sessão vencida, tenta renovar e repete uma vez antes de desistir. */
+  async function ok2(fn) {
+    var r = await fn();
+    if (r && r.error && ehSessao(r.error)) {
+      try {
+        var rr = await sb.auth.refreshSession();
+        if (rr && rr.data && rr.data.session) r = await fn();
+      } catch (e) { /* sem conexão: fica o erro original */ }
+    }
+    if (r.error) throw wrap(r.error);
+    return r;
+  }
 
   /* ---------- dados ---------- */
   var USER_PREFIX = 'data/users/';
@@ -181,22 +199,22 @@
       id: id,
       get: async function () {
         var r = user
-          ? await ok(sb.from('user_docs').select('data').eq('owner', path.slice(USER_PREFIX.length)).eq('id', id).maybeSingle())
-          : await ok(sb.from('docs').select('data').eq('path', path).eq('id', id).maybeSingle());
+          ? await ok2(function () { return sb.from('user_docs').select('data').eq('owner', path.slice(USER_PREFIX.length)).eq('id', id).maybeSingle(); })
+          : await ok2(function () { return sb.from('docs').select('data').eq('path', path).eq('id', id).maybeSingle(); });
         var d = r.data ? r.data.data : null;
         return { id: id, exists: !!d, data: function () { return d ? clone(d) : undefined; } };
       },
       set: async function (d) {
         var body = strip(d);
-        if (user) await ok(sb.from('user_docs').upsert({ owner: path.slice(USER_PREFIX.length), id: id, data: body, updated_at: new Date().toISOString() }));
-        else await ok(sb.from('docs').upsert({ path: path, id: id, data: body, updated_at: new Date().toISOString() }));
+        if (user) await ok2(function () { return sb.from('user_docs').upsert({ owner: path.slice(USER_PREFIX.length), id: id, data: body, updated_at: new Date().toISOString() }); });
+        else await ok2(function () { return sb.from('docs').upsert({ path: path, id: id, data: body, updated_at: new Date().toISOString() }); });
         if (subs[path] && subs[path].size) { cache(path).set(id, body); emit(path); }
         if (!user) planilhaTocar(path, null);
       },
       update: async function (d) {
         var s = splitDel(d);
-        if (user) await ok(sb.rpc('user_doc_update', { p_id: id, p_patch: s.patch, p_del: s.del }));
-        else await ok(sb.rpc('doc_update', { p_path: path, p_id: id, p_patch: s.patch, p_del: s.del }));
+        if (user) await ok2(function () { return sb.rpc('user_doc_update', { p_id: id, p_patch: s.patch, p_del: s.del }); });
+        else await ok2(function () { return sb.rpc('doc_update', { p_path: path, p_id: id, p_patch: s.patch, p_del: s.del }); });
         if (subs[path] && subs[path].size && cache(path).has(id)) {
           var cur = Object.assign({}, cache(path).get(id), s.patch);
           s.del.forEach(function (k) { delete cur[k]; });
@@ -205,8 +223,8 @@
         if (!user) planilhaTocar(path, s.patch);
       },
       delete: async function () {
-        if (user) await ok(sb.from('user_docs').delete().eq('owner', path.slice(USER_PREFIX.length)).eq('id', id));
-        else await ok(sb.from('docs').delete().eq('path', path).eq('id', id));
+        if (user) await ok2(function () { return sb.from('user_docs').delete().eq('owner', path.slice(USER_PREFIX.length)).eq('id', id); });
+        else await ok2(function () { return sb.from('docs').delete().eq('path', path).eq('id', id); });
         if (subs[path] && subs[path].size) { cache(path).delete(id); emit(path); }
         if (!user) planilhaTocar(path, null);
       }
@@ -442,6 +460,16 @@
     if (!same && (p.role === 'equipe' || p.role === 'supervisao')) setTimeout(planilhaEnviar, 2500);
     boot();
   }
+
+  /* No celular a página "dorme" em segundo plano e a sessão vence: ao voltar para a página,
+     renova antes do próximo salvamento. */
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible' || !ME) return;
+    sb.auth.getSession().then(function (r) {
+      var s = r && r.data && r.data.session;
+      if (s && s.expires_at && s.expires_at * 1000 < Date.now() + 60000) return sb.auth.refreshSession();
+    }).catch(function () {});
+  });
 
   sb.auth.onAuthStateChange(function (ev, session) {
     if (ev === 'PASSWORD_RECOVERY') { showNewPassword(); return; }
