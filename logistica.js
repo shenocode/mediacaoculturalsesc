@@ -345,6 +345,22 @@
     // horário e bloqueava o salvamento com "horário já reservado".
     var vidAtual = f.dataset.vid || '';
     var antes = vidAtual ? (API.visitas ? API.visitas() : []).find(function (x) { return x.id === vidAtual; }) : null;
+    // Edição que mantém dia e horário da visita já existente: o recálculo nunca pode
+    // bloquear o salvamento (ex.: visita fora da grade padrão, criada pela supervisão).
+    // Nesses casos o embarque já gravado é mantido; a supervisão ajusta à mão se precisar.
+    var mesmaVisita = !!(antes && antes.transporte === 'Ônibus do Sesc' && antes.data === d.data && antes.hora === d.hora);
+    function manterLogistica() {
+      d.embarques = antes.embarques || [];
+      d.embOrigem = antes.embOrigem || '';
+      d.embSesc = antes.embSesc || '';
+      d.fim = antes.fim || '';
+      d.busLivreHora = antes.busLivreHora || '';
+      d.busLivreEndereco = antes.busLivreEndereco || '';
+      d.logisticaManual = !!antes.logisticaManual;
+      d.logisticaPendente = !!antes.logisticaPendente;
+      d.logisticaMotivo = antes.logisticaMotivo || '';
+      return '';
+    }
     if (antes && antes.transporte === 'Ônibus do Sesc' && antes.data === d.data && antes.hora === d.hora &&
         String(antes.alunos || '') === String(d.alunos || '') &&
         JSON.stringify((antes.enderecos || []).map(function (x) { return String(x).trim(); }).filter(Boolean)) === JSON.stringify(ends) &&
@@ -368,6 +384,7 @@
         transporte: 'Ônibus do Sesc', ignoreId: f.dataset.vid || '', horarioLivre: horarioLivre()
       });
     } catch (e) {
+      if (mesmaVisita) return manterLogistica();
       return horarioLivre() ? semBloqueio(d, 'Trajeto não calculado.') : 'Não consegui calcular o trajeto. Tente de novo ou ajuste os horários à mão.';
     }
     pintar(f, r, d.hora);
@@ -377,10 +394,16 @@
       d.logisticaMotivo = r.motivo || '';
       d.embOrigem = '';
       d.embSesc = '';
-      if (reserva && !horarioLivre()) return (r.motivo || 'O tempo de deslocamento ainda não foi calculado.') + ' Reserve só quando o horário estiver calculado, ou ajuste à mão.';
+      if (reserva && !horarioLivre()) {
+        if (mesmaVisita) return manterLogistica();
+        return (r.motivo || 'O tempo de deslocamento ainda não foi calculado.') + ' Reserve só quando o horário estiver calculado, ou ajuste à mão.';
+      }
       return '';
     }
-    if (!r.ok) return horarioLivre() ? semBloqueio(d, r.motivo || 'Horário definido pela supervisão.') : (r.motivo || 'O ônibus não chega a tempo neste horário.');
+    if (!r.ok) {
+      if (mesmaVisita) return manterLogistica();
+      return horarioLivre() ? semBloqueio(d, r.motivo || 'Horário definido pela supervisão.') : (r.motivo || 'O ônibus não chega a tempo neste horário.');
+    }
     d.embarques = r.embarques || [];
     d.embOrigem = r.embOrigem || '';
     d.embSesc = r.embSesc || '';
