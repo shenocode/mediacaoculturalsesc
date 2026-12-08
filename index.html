@@ -440,6 +440,7 @@ if(c=='resource_exhausted')return b+': muitas ações em pouco tempo (limite de 
 if(c=='quota_exceeded')return b+': limite de armazenamento do painel atingido. Avise a supervisão. '+m;
 if(c=='invalid_argument')return b+': dado grande demais ou inválido. '+m;
 if(c=='unavailable')return b+': instabilidade momentânea, tente de novo.';
+if(c=='sessao')return 'Sua sessão expirou. Entre de novo no painel e repita o que ia salvar.';
 if(c=='not_granted'&&/envia arquivos/.test(m))return 'O envio de fotos e arquivos é só da supervisão.';
 if(c=='invalid_argument'&&/limite de/.test(m))return m;
 if(c=='revoked'||c=='not_granted')return b+': acesso retirado ou não concedido. Peça acesso de Colaborador à supervisão.';
