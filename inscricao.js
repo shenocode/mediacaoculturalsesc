@@ -360,8 +360,86 @@
     }
   }
 
+  function nomeMes(ym) {
+    var p = String(ym || '').split('-');
+    if (p.length !== 2) return 'Sem data';
+    var i = +p[1] - 1;
+    if (!(i >= 0 && i < 12)) return ym;
+    return MESES[i].charAt(0).toUpperCase() + MESES[i].slice(1) + ' de ' + p[0];
+  }
+  function somarMes(iso, n) {
+    var p = String(iso || '').split('-');
+    if (p.length < 3) return iso || '';
+    var dt = new Date(+p[0], (+p[1] - 1) + n, 1, 12);
+    var last = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
+    var dia = Math.min(+p[2], last);
+    return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dia).padStart(2, '0');
+  }
+  function mesesEntre(a, b) {
+    var pa = String(a).split('-');
+    var pb = String(b).split('-');
+    return ((+pb[0]) - (+pa[0])) * 12 + ((+pb[1]) - (+pa[1]));
+  }
+  function chaveMes(data) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(data || '') ? data.slice(0, 7) : '';
+  }
   function sessaoLinha(s) {
     return '<div class=insess data-sid="' + esc(s.id) + '"><label>Data<input data-k=data type=date value="' + esc(s.data || '') + '"></label><label>Início<input data-k=inicio type=time value="' + esc(s.inicio || '') + '"></label><label>Fim<input data-k=fim type=time value="' + esc(s.fim || '') + '"></label><label>Tema da oficina<input data-k=tema value="' + esc(s.tema || '') + '" placeholder="Em branco, o horário sai sem tema"></label><label>Vagas<input data-k=vagas type=number min=1 max=500 inputmode=numeric placeholder="sem limite" value="' + esc(s.vagas || '') + '"></label><button type=button class="btn g" data-insact=tirar-sessao>Tirar</button></div>';
+  }
+  function pintarSessoes(lista, abrir) {
+    var box = document.getElementById('ins-sessoes');
+    if (!box) return;
+    var abertos = {};
+    var jaTinha = false;
+    box.querySelectorAll('[data-mes]').forEach(function (el) {
+      jaTinha = true;
+      abertos[el.getAttribute('data-mes')] = el.hasAttribute('data-open');
+    });
+    if (abrir != null) abertos[abrir] = true;
+    var grupos = [];
+    var map = {};
+    (lista || []).forEach(function (s) {
+      var k = chaveMes(s.data);
+      if (!map[k]) {
+        map[k] = { k: k, itens: [] };
+        grupos.push(map[k]);
+      }
+      map[k].itens.push(s);
+    });
+    grupos.sort(function (a, b) {
+      if (!a.k) return 1;
+      if (!b.k) return -1;
+      return a.k.localeCompare(b.k);
+    });
+    box.innerHTML = grupos.map(function (g) {
+      g.itens.sort(function (a, b) {
+        return ((a.data || '') + (a.inicio || '')).localeCompare((b.data || '') + (b.inicio || ''));
+      });
+      var aberto = abertos[g.k] != null ? abertos[g.k] : !jaTinha;
+      var n = g.itens.length;
+      var qtd = n + (n === 1 ? ' horário' : ' horários');
+      var acts = g.k ? '<span class=insmes-acts><button type=button class="btn g" data-insact=editar-mes>Editar</button><button type=button class="btn g" data-insact=dup-mes>Duplicar</button></span>' : '';
+      return '<div class=insmes data-mes="' + esc(g.k) + '"' + (aberto ? ' data-open' : '') + '><div class=insmes-bar><button type=button class=insmes-seta data-insact=recolher-mes aria-expanded="' + (aberto ? 'true' : 'false') + '" aria-label="Recolher ou abrir o mês"></button><button type=button class=insmes-tog data-insact=recolher-mes><span class=insmes-nome>' + esc(nomeMes(g.k)) + '</span><span class=insmes-qtd>' + qtd + '</span></button>' + acts + '</div><div class=insmes-corpo>' + g.itens.map(sessaoLinha).join('') + '</div></div>';
+    }).join('');
+    if (abrir != null) {
+      var alvo = box.querySelector('[data-mes="' + abrir + '"]');
+      if (alvo && alvo.scrollIntoView) alvo.scrollIntoView({ block: 'nearest' });
+    }
+  }
+  function moverMes(de, para) {
+    if (!/^\d{4}-\d{2}$/.test(de) || !/^\d{4}-\d{2}$/.test(para) || de === para) return false;
+    var delta = mesesEntre(de, para);
+    var ss = lerSessoes();
+    var cortou = false;
+    ss.forEach(function (s) {
+      if (chaveMes(s.data) !== de) return;
+      var dia = s.data.slice(8);
+      s.data = somarMes(s.data, delta);
+      if (s.data.slice(8) !== dia) cortou = true;
+    });
+    pintarSessoes(ss, para);
+    avisar('Mês alterado para ' + nomeMes(para) + '.' + (cortou ? ' Um dia que não existe nesse mês foi para o último dia.' : '') + ' Salve o formulário para publicar.');
+    return true;
   }
   function perguntaLinha(p) {
     var tipo = p.tipo || 'text';
@@ -410,15 +488,15 @@
     esperandoCfg = !(API.cfg && API.cfg());
     var c = cfgBase();
     var url = linkPublico();
-    el.innerHTML = '<section class=card><h3>Formulário público</h3><p class=d>O link abaixo é o que a pessoa abre. Nome, e-mail, idade, WhatsApp, acompanhantes e a escolha de um dia e um horário ficam fixos. O tema da oficina aparece na escolha do dia (quando o dia tem um só tema) e ao lado do horário, quando este campo está preenchido. As inscrições caem na tabela desta página. O e-mail abaixo fica registrado para a supervisão; a pessoa que se inscreve não recebe e-mail, ela vê a confirmação na tela e salva o comprovante.</p><p><a href="' + esc(url) + '" target=_blank rel=noopener>' + esc(url) + '</a></p><p><button type=button class="btn g" data-insact=copiar>Copiar link</button></p>' +
-      '<form id=inscfg><label class=chk style="grid-column:1/-1"><input name=aberta type=checkbox' + (c.aberta ? ' checked' : '') + '> Inscrições abertas</label>' +
+    el.innerHTML = '<section class=card><h3>Formulário público</h3><p class=d>O botão abaixo abre o formulário que a pessoa preenche. Nome, e-mail, idade, WhatsApp, acompanhantes e a escolha de um dia e um horário ficam fixos. O tema da oficina aparece na escolha do dia (quando o dia tem um só tema) e ao lado do horário, quando este campo está preenchido. As inscrições caem na tabela desta página. O e-mail abaixo fica registrado para a supervisão; a pessoa que se inscreve não recebe e-mail, ela vê a confirmação na tela e salva o comprovante.</p><p><a class="btn" href="' + esc(url) + '" target=_blank rel=noopener style="text-decoration:none;display:inline-block">Ir para o formulário</a></p><p><button type=button class="btn g" data-insact=copiar>Copiar link</button></p>' +
+      '<h3 class=inssecao>Configuração das inscrições das oficinas</h3><form id=inscfg><label class=chk style="grid-column:1/-1"><input name=aberta type=checkbox' + (c.aberta ? ' checked' : '') + '> Inscrições abertas</label>' +
       '<label>E-mail que recebe o registro da supervisão<input name=email type=email value="' + esc(c.email) + '"></label>' +
       '<label>WhatsApp para dúvidas no formulário<input name=whats type=tel value="' + esc(whatsTxt(c.whats)) + '"></label>' +
       '<label>Título<input name=titulo value="' + esc(c.titulo) + '"></label>' +
       '<label>Linha de apoio<input name=subtitulo value="' + esc(c.subtitulo) + '"></label>' +
       '<label>Texto de abertura<textarea name=intro rows=3>' + esc(c.intro) + '</textarea></label>' +
-      '<div class=insblk><b>Banner do formulário</b><p class=mut>Foto no topo. Pode enviar um arquivo ou escolher uma imagem da galeria.</p><div class=capacts><input type=file id=ins-file accept="image/*"><button type=button class="btn g" data-insact=galeria>Escolher da galeria</button>' + (c.banner ? '<button type=button class="btn g" data-insact=tirar-banner>Tirar foto</button>' : '') + '</div><input type=hidden name=banner value="' + esc(c.banner) + '"><p class=capprev id=ins-prev' + (c.banner ? '' : ' hidden') + '>' + (c.banner ? '<img src="' + esc(c.banner) + '" alt="">' : '') + '</p></div>' +
-      '<div class=insblk><b>Datas e horários</b><p class=mut>A pessoa escolhe um dia e, em seguida, um horário desse dia. Vagas em branco não limitam o grupo. Para o primeiro fim de semana, indique o sábado: o painel cria os dois dias, cada um com 10h–11h30 e 14h–15h30. Para um mês inteiro, use "Criar no mês": escolha o mês, marque sábados e/ou domingos e os horários.</p><div class=insadd><label>Sábado<input type=date id=ins-sab></label><button type=button class="btn g" data-insact=fds>Criar sábado e domingo</button><button type=button class="btn g" data-insact=mais-sessao>Incluir horário</button></div><div class=insadd><label>Mês<input type=month id=ins-mes></label><label class=chk><input type=checkbox id=ins-rep-sab checked> Sábados</label><label class=chk><input type=checkbox id=ins-rep-dom> Domingos</label><label class=chk><input type=checkbox id=ins-rep-h1 checked> Horário 1</label><input type=time id=ins-rep-h1i value="10:00" aria-label="início do horário 1"><input type=time id=ins-rep-h1f value="11:30" aria-label="fim do horário 1"><label class=chk><input type=checkbox id=ins-rep-h2 checked> Horário 2</label><input type=time id=ins-rep-h2i value="14:00" aria-label="início do horário 2"><input type=time id=ins-rep-h2f value="15:30" aria-label="fim do horário 2"><button type=button class="btn g" data-insact=mes>Criar no mês</button></div><div id=ins-sessoes>' + c.sessoes.map(sessaoLinha).join('') + '</div></div>' +
+      '<div class=insblk><b>Banner do formulário</b><p class=mut>Foto no topo. Pode enviar um arquivo ou escolher uma imagem da galeria.</p><div class=capacts><input type=file id=ins-file accept="image/*"><div class=insbts><button type=button class="btn g" data-insact=galeria>Escolher da galeria</button>' + (c.banner ? '<button type=button class="btn g" data-insact=tirar-banner>Tirar foto</button>' : '') + '</div></div><input type=hidden name=banner value="' + esc(c.banner) + '"><p class=capprev id=ins-prev' + (c.banner ? '' : ' hidden') + '>' + (c.banner ? '<img src="' + esc(c.banner) + '" alt="">' : '') + '</p></div>' +
+      '<div class=insblk><b>Datas e horários</b><p class=mut>A pessoa escolhe um dia e, em seguida, um horário desse dia. Vagas em branco não limitam o grupo. Para o primeiro fim de semana, indique o sábado: o painel cria os dois dias, cada um com 10h–11h30 e 14h–15h30. Para um mês inteiro, use "Criar no mês": escolha o mês, marque sábados e/ou domingos e os horários. Cada mês vira um bloco: clique no título para recolher, Duplicar copia para o mês seguinte e Editar troca o mês — as datas acompanham.</p><div class=insadd><label>Sábado<input type=date id=ins-sab></label><div class=insbts><button type=button class="btn g" data-insact=fds>Criar sábado e domingo</button><button type=button class="btn g" data-insact=mais-sessao>Incluir horário</button></div></div><div class=insadd><label>Mês<input type=month id=ins-mes></label><label class=chk><input type=checkbox id=ins-rep-sab checked> Sábados</label><label class=chk><input type=checkbox id=ins-rep-dom> Domingos</label><label class=chk><input type=checkbox id=ins-rep-h1 checked> Horário 1</label><input type=time id=ins-rep-h1i value="10:00" aria-label="início do horário 1"><input type=time id=ins-rep-h1f value="11:30" aria-label="fim do horário 1"><label class=chk><input type=checkbox id=ins-rep-h2 checked> Horário 2</label><input type=time id=ins-rep-h2i value="14:00" aria-label="início do horário 2"><input type=time id=ins-rep-h2f value="15:30" aria-label="fim do horário 2"><div class=insbts><button type=button class="btn g" data-insact=mes>Criar no mês</button></div></div><div id=ins-sessoes></div></div>' +
       '<div class=insblk><b>Perguntas extras</b><p class=mut>Estas perguntas entram no formulário e na planilha. Nome, contato, acompanhantes e horário continuam fixos.</p><div id=ins-pergs>' + c.perguntas.map(perguntaLinha).join('') + '</div><p><button type=button class="btn g" data-insact=mais-pergunta>Incluir pergunta</button></p></div>' +
       '<div class=insblk><button class=btn type=submit>Salvar formulário</button></div></form></section>' +
       '<section class=card id=ins-lista><h3>Inscrições</h3><p class=d>A tabela tem todos os dados. O PDF da recepção leva só o nome e o horário. A planilha abre no Excel.</p><div class=calbar><label>Horário<select id=ins-filtro><option value="">Todos</option></select></label><label>Buscar<input id=ins-busca type=search value="' + esc(BUSCA) + '" placeholder="Nome"></label><label class=chk><input id=ins-oculta type=checkbox' + (OCULTAR ? ' checked' : '') + '> Ocultar canceladas</label><button type=button class="btn g" data-insact=pdf>PDF da recepção</button><button type=button class=btn data-insact=excel>Baixar Excel</button></div><div id=ins-corpo></div></section>';
@@ -435,6 +513,7 @@
         return '<option value="' + esc(x.k) + '"' + (FILTRO === x.k ? ' selected' : '') + '>' + esc(dataCurta(x.data) + ' · ' + faixa(x.inicio, x.fim) + (x.tema ? ' — ' + x.tema : '')) + '</option>';
       }).join('');
     }
+    pintarSessoes(c.sessoes);
     desenhaLista();
     var bt = el.querySelector('#inscfg [type=submit]');
     if (esperandoCfg && bt) {
@@ -630,6 +709,7 @@
     }
   }
   async function onClick(e) {
+    if (e.target.closest && e.target.closest('.insmes-acts, .insmes-edit')) e.preventDefault();
     var t = e.target.closest ? e.target.closest('[data-insact]') : null;
     if (!t) return;
     var act = t.getAttribute('data-insact');
@@ -666,13 +746,61 @@
       e.preventDefault();
       var ss = lerSessoes();
       ss.push({ id: nid('s'), data: '', inicio: '10:00', fim: '11:30', tema: '', vagas: '' });
-      document.getElementById('ins-sessoes').innerHTML = ss.map(sessaoLinha).join('');
+      pintarSessoes(ss, '');
       return;
     }
     if (act === 'tirar-sessao') {
       e.preventDefault();
       var sr = t.closest('[data-sid]');
       if (sr) sr.remove();
+      pintarSessoes(lerSessoes());
+      return;
+    }
+    if (act === 'recolher-mes') {
+      e.preventDefault();
+      var detR = t.closest('[data-mes]');
+      if (!detR) return;
+      var abertoR = detR.hasAttribute('data-open');
+      if (abertoR) detR.removeAttribute('data-open');
+      else detR.setAttribute('data-open', '');
+      var setaR = detR.querySelector('.insmes-seta');
+      if (setaR) setaR.setAttribute('aria-expanded', abertoR ? 'false' : 'true');
+      return;
+    }
+    if (act === 'editar-mes') {
+      e.preventDefault();
+      var detE = t.closest('[data-mes]');
+      if (!detE || detE.querySelector('[data-k=mes-novo]')) return;
+      detE.setAttribute('data-open', '');
+      var togE = detE.querySelector('.insmes-tog');
+      if (!togE) return;
+      var qtdE = (detE.querySelector('.insmes-qtd') || {}).textContent || '';
+      togE.outerHTML = '<div class=insmes-tit><label class=insmes-edit>Mês<input type=month data-k=mes-novo value="' + esc(detE.getAttribute('data-mes')) + '" aria-label="Mês do bloco"></label><span class=insmes-qtd>' + esc(qtdE) + '</span></div>';
+      var inpE = detE.querySelector('[data-k=mes-novo]');
+      if (inpE) {
+        inpE.focus();
+        if (inpE.showPicker) { try { inpE.showPicker(); } catch (err) { /* o campo continua editável */ } }
+      }
+      return;
+    }
+    if (act === 'dup-mes') {
+      e.preventDefault();
+      var detD = t.closest('[data-mes]');
+      var mesD = detD ? detD.getAttribute('data-mes') : '';
+      if (!/^\d{4}-\d{2}$/.test(mesD)) return;
+      var alvoD = somarMes(mesD + '-01', 1).slice(0, 7);
+      var ssD = lerSessoes();
+      var inclD = 0;
+      var cortouD = false;
+      ssD.filter(function (s) { return chaveMes(s.data) === mesD; }).forEach(function (s) {
+        var nd = somarMes(s.data, 1);
+        if (nd.slice(8) !== s.data.slice(8)) cortouD = true;
+        if (ssD.some(function (x) { return x.data === nd && x.inicio === s.inicio && x.fim === s.fim && x.tema === s.tema; })) return;
+        ssD.push({ id: nid('s'), data: nd, inicio: s.inicio, fim: s.fim, tema: s.tema, vagas: s.vagas });
+        inclD++;
+      });
+      pintarSessoes(ssD, alvoD);
+      avisar(inclD ? 'Bloco duplicado em ' + nomeMes(alvoD) + '.' + (cortouD ? ' Um dia que não existe nesse mês foi para o último dia.' : '') + ' Salve o formulário para publicar.' : 'Esse mês já tinha os mesmos horários.');
       return;
     }
     if (act === 'fds') {
@@ -686,7 +814,7 @@
         if (ss2.some(function (s) { return s.data === b[0] && s.inicio === b[1]; })) return;
         ss2.push({ id: nid('s'), data: b[0], inicio: b[1], fim: b[2], tema: '', vagas: '' });
       });
-      document.getElementById('ins-sessoes').innerHTML = ss2.map(sessaoLinha).join('');
+      pintarSessoes(ss2, sab.slice(0, 7));
       avisar('Sábado e domingo incluídos. Salve o formulário para publicar.');
       return;
     }
@@ -720,7 +848,7 @@
           incl++;
         });
       });
-      document.getElementById('ins-sessoes').innerHTML = ss3.map(sessaoLinha).join('');
+      pintarSessoes(ss3, mesV);
       avisar(incl ? incl + ' horários incluídos. Salve o formulário para publicar.' : 'Esses dias e horários já estavam na lista.');
       return;
     }
@@ -787,6 +915,15 @@
       if (box) box.innerHTML = horaHTML(PUB, t.value);
       return;
     }
+    if (t.getAttribute && t.getAttribute('data-k') === 'mes-novo') {
+      var detM = t.closest('[data-mes]');
+      if (detM) moverMes(detM.getAttribute('data-mes'), t.value);
+      return;
+    }
+    if (t.getAttribute && t.getAttribute('data-k') === 'data' && t.closest('#ins-sessoes')) {
+      pintarSessoes(lerSessoes(), chaveMes(t.value));
+      return;
+    }
     if (t.getAttribute && t.getAttribute('data-k') === 'tipo') {
       var row = t.closest('[data-pid]');
       var ops = row && row.querySelector('[data-ops]');
@@ -815,7 +952,7 @@
   if (!document.getElementById('ins-css')) {
     var s = document.createElement('style');
     s.id = 'ins-css';
-    s.textContent = '.insban{width:100%;max-height:240px;object-fit:cover;border-radius:12px;display:block;margin:0 0 12px}.inscomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.insblk{grid-column:1/-1}.insduo{grid-column:1/-1;display:grid;grid-template-columns:1fr 120px auto;gap:8px;align-items:end;margin:0 0 8px}.inshor{grid-column:1/-1;display:flex;flex-direction:column;gap:8px}.inshor .chk{background:#fff;border:2px solid #2d2e5f;border-radius:10px;padding:8px 10px}.insfoot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding-top:12px;border-top:1.5px solid #ead9a4}.insfoot .chk{flex:1 1 240px;align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}.insfoot .chk input[type=checkbox],#ins-menor .chk input[type=checkbox]{width:22px;height:22px;min-width:22px;margin:1px 0 0;padding:0;flex:none;accent-color:#2d2e5f;cursor:pointer}#ins-menor .chk{align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}#ins-menor{grid-column:1/-1;background:#fff8e1;border-radius:10px;padding:10px}#ins-menor[hidden],#ins-lgpd[hidden]{display:none!important}.insess{display:grid;grid-template-columns:150px 120px 120px minmax(140px,1fr) 110px auto;gap:8px;align-items:end;margin:0 0 8px}.insperg{display:grid;grid-template-columns:minmax(160px,1fr) 160px auto;gap:8px;align-items:end;margin:0 0 8px;padding-bottom:8px;border-bottom:1px dashed #ead9a4}.insperg [data-ops]{grid-column:1/-1}.insadd{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:0 0 10px}.insw{overflow:auto}.inst{border-collapse:collapse;width:100%;min-width:720px;font-size:13px}.inst th,.inst td{border-bottom:1px solid #e2dcc8;padding:6px 8px;text-align:left;vertical-align:top}.inst th{color:#2d2e5f}.inst tr.off{opacity:.55}.inst .btn{margin:0 0 4px;padding:6px 8px;font-size:12px}html.soins nav,html.soins #wa,html.soins #authbtn,html.soins .vsel{display:none!important}html.soins [data-hhome]{cursor:default}@media(max-width:700px){.insduo,.insess{grid-template-columns:1fr 1fr}.insperg{grid-template-columns:1fr}.insfoot .btn{width:100%}}';
+    s.textContent = '.insban{width:100%;max-height:240px;object-fit:cover;border-radius:12px;display:block;margin:0 0 12px}.inscomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.insblk{grid-column:1/-1}.insduo{grid-column:1/-1;display:grid;grid-template-columns:1fr 120px auto;gap:8px;align-items:end;margin:0 0 8px}.inshor{grid-column:1/-1;display:flex;flex-direction:column;gap:8px}.inshor .chk{background:#fff;border:2px solid #2d2e5f;border-radius:10px;padding:8px 10px}.insfoot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding-top:12px;border-top:1.5px solid #ead9a4}.insfoot .chk{flex:1 1 240px;align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}.insfoot .chk input[type=checkbox],#ins-menor .chk input[type=checkbox]{width:22px;height:22px;min-width:22px;margin:1px 0 0;padding:0;flex:none;accent-color:#2d2e5f;cursor:pointer}#ins-menor .chk{align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}#ins-menor{grid-column:1/-1;background:#fff8e1;border-radius:10px;padding:10px}#ins-menor[hidden],#ins-lgpd[hidden]{display:none!important}.insess{display:grid;grid-template-columns:150px 120px 120px minmax(140px,1fr) 110px auto;gap:8px;align-items:end;margin:0 0 8px}.insperg{display:grid;grid-template-columns:minmax(160px,1fr) 160px auto;gap:8px;align-items:end;margin:0 0 8px;padding-bottom:8px;border-bottom:1px dashed #ead9a4}.insperg [data-ops]{grid-column:1/-1}.insadd{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:0 0 10px}.insw{overflow:auto}.inst{border-collapse:collapse;width:100%;min-width:720px;font-size:13px}.inst th,.inst td{border-bottom:1px solid #e2dcc8;padding:6px 8px;text-align:left;vertical-align:top}.inst th{color:#2d2e5f}.inst tr.off{opacity:.55}.inst .btn{margin:0 0 4px;padding:6px 8px;font-size:12px}html.soins nav,html.soins #wa,html.soins #authbtn,html.soins .vsel{display:none!important}html.soins [data-hhome]{cursor:default}@media(max-width:700px){.insduo,.insess{grid-template-columns:1fr 1fr}.insperg{grid-template-columns:1fr}.insfoot .btn{width:100%}}#insroot .inssecao{margin:18px 0 8px}#inscfg .insbts{display:flex;flex-wrap:wrap;gap:12px;flex:1 0 100%;align-items:center}#inscfg .insbts .btn{margin:0;align-self:center}#inscfg .insblk>p:last-child .btn{margin:0}.insmes{border:2px solid #2d2e5f;border-radius:12px;background:#fffdf8;margin:0 0 10px}.insmes-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;background:#f4ead0;border-radius:10px}.insmes[data-open] .insmes-bar{border-radius:10px 10px 0 0}.insmes-seta{width:36px;height:36px;flex:none;border:0;border-radius:8px;background:transparent;color:#2d2e5f;font:800 18px Nunito,sans-serif;cursor:pointer;padding:0}.insmes-seta::before{content:"▸"}.insmes[data-open] .insmes-seta::before{content:"▾"}.insmes-tog,.insmes-tit{flex:1;min-width:160px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:none;border:0;padding:4px 2px;margin:0;cursor:pointer;text-align:left;color:#2d2e5f;font:800 16px Nunito,sans-serif}.insmes-tit{cursor:default}.insmes-nome{font:800 16px Nunito,sans-serif;color:#2d2e5f}.insmes-qtd{font:700 13px Nunito,sans-serif;color:#6b6c85}.insmes-acts{margin-left:auto;display:flex;gap:6px;align-items:center}.insmes-acts .btn{margin:0;padding:6px 10px;font-size:13px;align-self:center}.insmes-corpo{padding:10px 10px 2px;overflow-x:auto}.insmes:not([data-open]) .insmes-corpo{display:none}.insmes-edit{margin:0;min-width:180px;flex:1}.insmes-edit input{margin:0}';
     document.head.appendChild(s);
   }
   document.addEventListener('click', onClick);
