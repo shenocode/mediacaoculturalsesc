@@ -155,7 +155,7 @@
     if (!dias.length) return '<p class=mut>As datas ainda não foram publicadas.</p>';
     return '<label>Dia<select name=dia required><option value="">Escolha o dia</option>' + dias.map(function (d) {
       var ts = temasPorDia[d] || [];
-      var extra = ts.length === 1 ? ' \u2014 ' + ts[0] : '';
+      var extra = ts.length ? ' \u2014 ' + ts.join(' / ') : '';
       return '<option value="' + esc(d) + '">' + esc(dataLonga(d) + extra) + '</option>';
     }).join('') + '</select></label><div class=inshor id=ins-horas><p class=mut>Escolha o dia para ver os horários.</p></div>';
   }
@@ -488,7 +488,7 @@
     esperandoCfg = !(API.cfg && API.cfg());
     var c = cfgBase();
     var url = linkPublico();
-    el.innerHTML = '<section class=card><h3>Formulário público</h3><p class=d>O botão abaixo abre o formulário que a pessoa preenche. Nome, e-mail, idade, WhatsApp, acompanhantes e a escolha de um dia e um horário ficam fixos. O tema da oficina aparece na escolha do dia (quando o dia tem um só tema) e ao lado do horário, quando este campo está preenchido. As inscrições caem na tabela desta página. O e-mail abaixo fica registrado para a supervisão; a pessoa que se inscreve não recebe e-mail, ela vê a confirmação na tela e salva o comprovante.</p><p><a class="btn" href="' + esc(url) + '" target=_blank rel=noopener style="text-decoration:none;display:inline-block">Ir para o formulário</a></p><p><button type=button class="btn g" data-insact=copiar>Copiar link</button></p>' +
+    el.innerHTML = '<section class=card><h3>Formulário público</h3><p class=d>O botão abaixo abre o formulário que a pessoa preenche. Nome, e-mail, idade, WhatsApp, acompanhantes e a escolha de um dia e um horário ficam fixos. O tema da oficina aparece na escolha do dia e ao lado do horário, quando este campo está preenchido. As inscrições caem na tabela desta página. O e-mail abaixo fica registrado para a supervisão; a pessoa que se inscreve não recebe e-mail, ela vê a confirmação na tela e salva o comprovante.</p><p><a class="btn" href="' + esc(url) + '" target=_blank rel=noopener style="text-decoration:none;display:inline-block">Ir para o formulário</a></p><p><button type=button class="btn g" data-insact=copiar>Copiar link</button></p>' +
       '<h3 class=inssecao>Configuração das inscrições das oficinas</h3><form id=inscfg><label class=chk style="grid-column:1/-1"><input name=aberta type=checkbox' + (c.aberta ? ' checked' : '') + '> Inscrições abertas</label>' +
       '<label>E-mail que recebe o registro da supervisão<input name=email type=email value="' + esc(c.email) + '"></label>' +
       '<label>WhatsApp para dúvidas no formulário<input name=whats type=tel value="' + esc(whatsTxt(c.whats)) + '"></label>' +
