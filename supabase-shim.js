@@ -285,9 +285,8 @@
   }
   /* Envio de arquivos: só o e-mail da supervisão (a regra de verdade está no banco, 11_upload_somente_supervisao.sql)
      e otimização automática antes de subir, para poupar a cota do Supabase. */
-  var UPLOAD_EMAILS = ['sherocha03@gmail.com'];
+  function podeEnviar() { return !!ME && ME.role === 'supervisao'; }
   var OPT = { imgMax: 1600, imgQ: 0.8, imgKeep: 300 * 1024, videoMax: 30 * 1024 * 1024, fileMax: 15 * 1024 * 1024 };
-  function podeEnviar() { return !!ME && UPLOAD_EMAILS.indexOf(String(ME.email || '').trim().toLowerCase()) > -1; }
   function mb(n) { return (n / 1048576).toFixed(0) + ' MB'; }
   async function otimizar(file) {
     var t = file.type || '', n = (file.name || '').toLowerCase();
