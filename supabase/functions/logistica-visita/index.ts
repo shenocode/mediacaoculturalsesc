@@ -587,7 +587,10 @@ async function calcularUm(
   if (H == null) return vazio({ motivo: "Escolha um horário da lista." });
   const lista = horariosDia(cfg, dia);
   // Supervisão logada pode calcular fora da lista (ex.: 08:30). Ver horarioLivreSupervisao().
-  if (!foraDaLista && !lista.includes(hora)) return vazio({ motivo: "Esse horário não está aberto neste dia." });
+  // Edição de visita já existente no mesmo dia e horário também não bloqueia: o horário
+  // fora da lista já foi aceito antes (ex.: ajuste da supervisão).
+  const mesma = visitas.some((v) => v.id === ignoreId && v.data === dia && v.hora === hora);
+  if (!foraDaLista && !mesma && !lista.includes(hora)) return vazio({ motivo: "Esse horário não está aberto neste dia." });
   const outras = visitas.filter((v) => v.data === dia && v.id !== ignoreId);
   if (outras.some((v) => ocupaHorario(v, hora, cfg.durPadrao))) {
     return vazio({ motivo: "Esse horário já está reservado." });
