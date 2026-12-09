@@ -18,17 +18,20 @@
     });
   }
   function horaOk(s) { return HORA.test(String(s || '')); }
-  // Bloqueio do formulário público: horário reservado bloqueia também os 60 min
-  // seguintes (reservou 8:00, o próximo horário livre é 9:00). Vale para ônibus e
+  // Bloqueio do formulário público: um horário só fica livre se a visita inteira
+  // (duração padrão) couber sem cruzar nenhuma reserva, do início ao fim real dela.
+  // Pode encostar (uma termina 14:30, a outra começa 14:30). Vale para ônibus e
   // para transporte próprio. A supervisão consegue agendar mesmo assim, com aviso.
-  var BLOQUEIO_MIN = 60;
   function hMin(s) {
     var m = String(s || '').match(/^(\d{2}):(\d{2})$/);
     return m ? (+m[1]) * 60 + (+m[2]) : null;
   }
-  function bloqueia(visitaHora, slot) {
-    var ini = hMin(visitaHora), s = hMin(slot);
-    return ini != null && s != null && s >= ini && s < ini + BLOQUEIO_MIN;
+  function bloqueia(v, slot, dur) {
+    var ini = hMin(v.hora), s = hMin(slot);
+    if (ini == null || s == null) return false;
+    var fimV = hMin(v.fim);
+    if (fimV == null || fimV <= ini) fimV = ini + dur;
+    return s < fimV && ini < s + dur;
   }
   // Grade padrão: 8:00 às 20:00, de 15 em 15 minutos.
   function gradePadrao() {
@@ -194,7 +197,7 @@
       var html = horas.map(function (h) {
         var ocup = visitas.some(function (v) {
           if (v.id === vid) return false;
-          return bloqueia(v.hora, h);
+          return bloqueia(v, h, dur);
         });
         return '<option value="' + h + '">' + h + (ocup ? ' (reservado)' : '') + '</option>';
       }).join('');
@@ -205,7 +208,7 @@
       var hint = f.querySelector('[data-slothint]');
       if (hint) hint.hidden = !horas.length;
       // Aviso em destaque quando o horário escolhido encavala com outra visita
-      // (bloqueio de 1h ou cruzamento real dos intervalos). A supervisão pode salvar mesmo assim.
+      // (cruzamento real dos intervalos, com a duração padrão). A supervisão pode salvar mesmo assim.
       var aviso = f.querySelector('[data-conflito]');
       if (aviso) {
         var mEsc = hMin(sel.value || '');
@@ -217,12 +220,12 @@
             if (ini == null) return;
             var fimV = hMin(v.fim);
             if (fimV == null || fimV <= ini) fimV = ini + dur;
-            if ((mEsc >= ini && mEsc < ini + BLOQUEIO_MIN) || (mEsc < fimV && ini < mEsc + dur)) conf.push(v);
+            if (mEsc < fimV && ini < mEsc + dur) conf.push(v);
           });
         }
         if (conf.length) {
           aviso.hidden = false;
-          aviso.textContent = 'Atenção: este horário encavala com ' + conf.map(function (v) { return 'a visita das ' + (v.hora || '?') + (v.escola ? ' (' + v.escola + ')' : ''); }).join(' e ') + '. A regra pede 1h entre uma visita e outra. Você pode salvar mesmo assim.';
+          aviso.textContent = 'Atenção: este horário encavala com ' + conf.map(function (v) { return 'a visita das ' + (v.hora || '?') + (v.escola ? ' (' + v.escola + ')' : ''); }).join(' e ') + '. Cada visita precisa de ' + dur + ' min sem cruzar outra. Você pode salvar mesmo assim.';
         } else {
           aviso.hidden = true;
           aviso.textContent = '';
@@ -585,7 +588,7 @@
   function painelCard() {
     var c = cfgAtual();
     queueMicrotask(carregarAviso);
-    return calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: horário já reservado fica fora, junto com os 60 min seguintes (reservou 8:00, o próximo livre é 9:00). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">E-mail das solicitações</h3><p class=d>O e-mail abaixo recebe as solicitações. O remetente é o endereço que aparece como origem do aviso.</p><form id=logmail><label>E-mail que recebe as solicitações<input name=email type=email placeholder="supervisao@..."></label><label>Remetente<input name=de value="' + esc(REMETENTE) + '"></label><button class=btn type=submit>Salvar e-mail</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><button class=btn>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
+    return calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: cada visita precisa caber inteira sem cruzar outra reserva, do início ao fim real dela (pode encostar: uma termina 14:30, a outra começa 14:30). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">E-mail das solicitações</h3><p class=d>O e-mail abaixo recebe as solicitações. O remetente é o endereço que aparece como origem do aviso.</p><form id=logmail><label>E-mail que recebe as solicitações<input name=email type=email placeholder="supervisao@..."></label><label>Remetente<input name=de value="' + esc(REMETENTE) + '"></label><button class=btn type=submit>Salvar e-mail</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><button class=btn>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
   }
   function cfgBody(extra) {
     var c = cfgAtual();
@@ -669,7 +672,7 @@
   }
 
   function publico() {
-    return '<section class="card vpub"><h2>Pedir uma visita</h2><p class=d>Mediação cultural · Sesc Piracicaba. Escolha uma data e um horário ainda disponíveis. Se o grupo vier no ônibus do Sesc, informe o endereço de embarque: o mapa e os horários de origem e destino aparecem para você conferir. A supervisão analisa o pedido e confirma a visita.</p><form id=vpub novalidate><label>Escola ou grupo<input name=escola required autocomplete=organization></label><label>Data<input name=data type=date required></label><label>Horário da visita no Sesc<select name=hora required><option value="">Escolha a data primeiro</option></select></label><p class=mut data-onibushint hidden>Mostrando só os horários que o ônibus consegue cumprir neste dia, já com o trajeto do endereço informado.</p><label>Nº de pessoas<input name=alunos type=number min=1 max=500></label><label>Tipo de instituição<select name=tipo>' + TIPOS.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') + '</select></label><label>Faixa etária / ano ou série<input name=serie></label><label>Responsável pelo grupo<input name=resp autocomplete=name></label><label>Telefone<input name=contato type=tel autocomplete=tel required></label><label>E-mail<input name=email type=email autocomplete=email required></label><label>Pessoas com deficiência (quantas e qual)<input name=pcd></label><label>Transporte<select name=transporte><option>Transporte próprio</option><option>Ônibus do Sesc</option></select></label><div class=medw data-tr data-ends hidden><label class=chk><input type=checkbox name=varios> Embarque em mais de um endereço, antes de ir ao Sesc</label><div data-endlist>' + rowEnd('') + '</div><p data-maiswrap hidden><button type=button class="btn g" data-logact=mais-end>Incluir outro endereço</button></p><p class=mut data-maiswrap hidden>A conta soma uma margem em cada trecho, para imprevisto.</p>' + mapHtml() + '</div><div class=medw data-tr hidden data-logres><b class=mlb>Horários do ônibus</b><div class=mut data-logmsg>Ao pedir o ônibus, informe o endereço. O embarque na origem e no destino aparecem aqui.</div></div><label>Observações da visita<textarea name=obs rows=3 placeholder="Acessibilidade, interesses, temas"></textarea></label><div class=vfoot><label class=chk><input type=checkbox name=lgpd> Li a política de privacidade e autorizo o uso desses dados para analisar e agendar a visita.</label><button type=button class="btn g" data-logact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Enviar solicitação</button></div></form></section>';
+    return '<section class="card vpub"><h2>Pedir uma visita</h2><p class=d>Mediação cultural · Sesc Piracicaba. Se o grupo vier no ônibus do Sesc, informe logo o endereço de embarque: a lista já mostra só os horários que o ônibus consegue cumprir. Depois escolha a data e o horário da visita. A supervisão analisa o pedido e confirma a visita.</p><form id=vpub novalidate><label>Escola ou grupo<input name=escola required autocomplete=organization></label><label>Transporte<select name=transporte><option>Transporte próprio</option><option>Ônibus do Sesc</option></select></label><div class=medw data-tr data-ends hidden><label class=chk><input type=checkbox name=varios> Embarque em mais de um endereço, antes de ir ao Sesc</label><div data-endlist>' + rowEnd('') + '</div><p data-maiswrap hidden><button type=button class="btn g" data-logact=mais-end>Incluir outro endereço</button></p><p class=mut data-maiswrap hidden>A conta soma uma margem em cada trecho, para imprevisto.</p>' + mapHtml() + '</div><div class=medw data-tr hidden data-logres><b class=mlb>Horários do ônibus</b><div class=mut data-logmsg>Ao pedir o ônibus, informe o endereço. O embarque na origem e no destino aparecem aqui.</div></div><label>Data<input name=data type=date required></label><label>Horário da visita no Sesc<select name=hora required><option value="">Escolha a data primeiro</option></select></label><p class=mut data-onibushint hidden>Mostrando só os horários que o ônibus consegue cumprir neste dia, já com o trajeto do endereço informado.</p><label>Nº de pessoas<input name=alunos type=number min=1 max=500></label><label>Tipo de instituição<select name=tipo>' + TIPOS.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') + '</select></label><label>Faixa etária / ano ou série<input name=serie></label><label>Responsável pelo grupo<input name=resp autocomplete=name></label><label>Telefone<input name=contato type=tel autocomplete=tel required></label><label>E-mail<input name=email type=email autocomplete=email required></label><label>Pessoas com deficiência (quantas e qual)<input name=pcd></label><label>Observações da visita<textarea name=obs rows=3 placeholder="Acessibilidade, interesses, temas"></textarea></label><div class=vfoot><label class=chk><input type=checkbox name=lgpd> Li a política de privacidade e autorizo o uso desses dados para analisar e agendar a visita.</label><button type=button class="btn g" data-logact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Enviar solicitação</button></div></form></section>';
   }
   function bootPublico() {
     var hold = document.getElementById('visita-pub');

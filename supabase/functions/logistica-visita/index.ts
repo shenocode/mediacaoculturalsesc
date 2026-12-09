@@ -367,16 +367,17 @@ function ocupa(v: Visita) {
   return OCUPA.has(v.status);
 }
 
-/** Horário da lista já comprometido: mesmo início ou início dentro da visita. */
-function ocupaHorario(v: Visita, hora: string, _durPadrao: number) {
+/** Um horário só está livre se a visita inteira (durPadrao) couber sem cruzar a
+ * reserva, do início ao fim real dela. Pode encostar no limite (uma termina
+ * 14:30, a outra começa 14:30). Vale para ônibus e transporte próprio. */
+function ocupaHorario(v: Visita, hora: string, durPadrao: number) {
   if (!ocupa(v)) return false;
-  if (v.hora === hora) return true;
   const slot = toMin(hora);
   const ini = toMin(v.hora);
   if (slot == null || ini == null) return false;
-  // Bloqueio fixo de 1h a partir do início da visita: reservou 8:00, o próximo
-  // horário oferecido é 9:00. Vale para ônibus e transporte próprio.
-  return slot >= ini && slot < ini + 60;
+  let fimV = toMin(v.fim);
+  if (fimV == null || fimV <= ini) fimV = ini + durPadrao;
+  return slot < fimV && ini < slot + durPadrao;
 }
 
 function onibus(v: Visita) {
