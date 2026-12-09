@@ -18,17 +18,20 @@
     });
   }
   function horaOk(s) { return HORA.test(String(s || '')); }
-  // Bloqueio do formulário público: horário reservado bloqueia também os 60 min
-  // seguintes (reservou 8:00, o próximo horário livre é 9:00). Vale para ônibus e
+  // Bloqueio do formulário público: um horário só fica livre se a visita inteira
+  // (duração padrão) couber sem cruzar nenhuma reserva, do início ao fim real dela.
+  // Pode encostar (uma termina 14:30, a outra começa 14:30). Vale para ônibus e
   // para transporte próprio. A supervisão consegue agendar mesmo assim, com aviso.
-  var BLOQUEIO_MIN = 60;
   function hMin(s) {
     var m = String(s || '').match(/^(\d{2}):(\d{2})$/);
     return m ? (+m[1]) * 60 + (+m[2]) : null;
   }
-  function bloqueia(visitaHora, slot) {
-    var ini = hMin(visitaHora), s = hMin(slot);
-    return ini != null && s != null && s >= ini && s < ini + BLOQUEIO_MIN;
+  function bloqueia(v, slot, dur) {
+    var ini = hMin(v.hora), s = hMin(slot);
+    if (ini == null || s == null) return false;
+    var fimV = hMin(v.fim);
+    if (fimV == null || fimV <= ini) fimV = ini + dur;
+    return s < fimV && ini < s + dur;
   }
   // Grade padrão: 8:00 às 20:00, de 15 em 15 minutos.
   function gradePadrao() {
@@ -194,7 +197,7 @@
       var html = horas.map(function (h) {
         var ocup = visitas.some(function (v) {
           if (v.id === vid) return false;
-          return bloqueia(v.hora, h);
+          return bloqueia(v, h, dur);
         });
         return '<option value="' + h + '">' + h + (ocup ? ' (reservado)' : '') + '</option>';
       }).join('');
@@ -205,7 +208,7 @@
       var hint = f.querySelector('[data-slothint]');
       if (hint) hint.hidden = !horas.length;
       // Aviso em destaque quando o horário escolhido encavala com outra visita
-      // (bloqueio de 1h ou cruzamento real dos intervalos). A supervisão pode salvar mesmo assim.
+      // (cruzamento real dos intervalos, com a duração padrão). A supervisão pode salvar mesmo assim.
       var aviso = f.querySelector('[data-conflito]');
       if (aviso) {
         var mEsc = hMin(sel.value || '');
@@ -217,12 +220,12 @@
             if (ini == null) return;
             var fimV = hMin(v.fim);
             if (fimV == null || fimV <= ini) fimV = ini + dur;
-            if ((mEsc >= ini && mEsc < ini + BLOQUEIO_MIN) || (mEsc < fimV && ini < mEsc + dur)) conf.push(v);
+            if (mEsc < fimV && ini < mEsc + dur) conf.push(v);
           });
         }
         if (conf.length) {
           aviso.hidden = false;
-          aviso.textContent = 'Atenção: este horário encavala com ' + conf.map(function (v) { return 'a visita das ' + (v.hora || '?') + (v.escola ? ' (' + v.escola + ')' : ''); }).join(' e ') + '. A regra pede 1h entre uma visita e outra. Você pode salvar mesmo assim.';
+          aviso.textContent = 'Atenção: este horário encavala com ' + conf.map(function (v) { return 'a visita das ' + (v.hora || '?') + (v.escola ? ' (' + v.escola + ')' : ''); }).join(' e ') + '. Cada visita precisa de ' + dur + ' min sem cruzar outra. Você pode salvar mesmo assim.';
         } else {
           aviso.hidden = true;
           aviso.textContent = '';
@@ -585,7 +588,7 @@
   function painelCard() {
     var c = cfgAtual();
     queueMicrotask(carregarAviso);
-    return calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: horário já reservado fica fora, junto com os 60 min seguintes (reservou 8:00, o próximo livre é 9:00). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">E-mail das solicitações</h3><p class=d>O e-mail abaixo recebe as solicitações. O remetente é o endereço que aparece como origem do aviso.</p><form id=logmail><label>E-mail que recebe as solicitações<input name=email type=email placeholder="supervisao@..."></label><label>Remetente<input name=de value="' + esc(REMETENTE) + '"></label><button class=btn type=submit>Salvar e-mail</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><button class=btn>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
+    return calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: cada visita precisa caber inteira sem cruzar outra reserva, do início ao fim real dela (pode encostar: uma termina 14:30, a outra começa 14:30). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">E-mail das solicitações</h3><p class=d>O e-mail abaixo recebe as solicitações. O remetente é o endereço que aparece como origem do aviso.</p><form id=logmail><label>E-mail que recebe as solicitações<input name=email type=email placeholder="supervisao@..."></label><label>Remetente<input name=de value="' + esc(REMETENTE) + '"></label><button class=btn type=submit>Salvar e-mail</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><button class=btn>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
   }
   function cfgBody(extra) {
     var c = cfgAtual();
@@ -669,7 +672,7 @@
   }
 
   function publico() {
-    return '<section class="card vpub"><h2>Pedir uma visita</h2><p class=d>Mediação cultural · Sesc Piracicaba. Escolha uma data e um horário ainda disponíveis. Se o grupo vier no ônibus do Sesc, informe o endereço de embarque: o mapa e os horários de origem e destino aparecem para você conferir. A supervisão analisa o pedido e confirma a visita.</p><form id=vpub novalidate><label>Escola ou grupo<input name=escola required autocomplete=organization></label><label>Data<input name=data type=date required></label><label>Horário da visita no Sesc<select name=hora required><option value="">Escolha a data primeiro</option></select></label><p class=mut data-onibushint hidden>Mostrando só os horários que o ônibus consegue cumprir neste dia, já com o trajeto do endereço informado.</p><label>Nº de pessoas<input name=alunos type=number min=1 max=500></label><label>Tipo de instituição<select name=tipo>' + TIPOS.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') + '</select></label><label>Faixa etária / ano ou série<input name=serie></label><label>Responsável pelo grupo<input name=resp autocomplete=name></label><label>Telefone<input name=contato type=tel autocomplete=tel required></label><label>E-mail<input name=email type=email autocomplete=email required></label><label>Pessoas com deficiência (quantas e qual)<input name=pcd></label><label>Transporte<select name=transporte><option>Transporte próprio</option><option>Ônibus do Sesc</option></select></label><div class=medw data-tr data-ends hidden><label class=chk><input type=checkbox name=varios> Embarque em mais de um endereço, antes de ir ao Sesc</label><div data-endlist>' + rowEnd('') + '</div><p data-maiswrap hidden><button type=button class="btn g" data-logact=mais-end>Incluir outro endereço</button></p><p class=mut data-maiswrap hidden>A conta soma uma margem em cada trecho, para imprevisto.</p>' + mapHtml() + '</div><div class=medw data-tr hidden data-logres><b class=mlb>Horários do ônibus</b><div class=mut data-logmsg>Ao pedir o ônibus, informe o endereço. O embarque na origem e no destino aparecem aqui.</div></div><label>Observações da visita<textarea name=obs rows=3 placeholder="Acessibilidade, interesses, temas"></textarea></label><div class=vfoot><label class=chk><input type=checkbox name=lgpd> Li a política de privacidade e autorizo o uso desses dados para analisar e agendar a visita.</label><button type=button class="btn g" data-logact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Enviar solicitação</button></div></form></section>';
+    return '<section class="card vpub"><h2>Pedir uma visita</h2><p class=d>Mediação cultural · Sesc Piracicaba. Se o grupo vier no ônibus do Sesc, informe logo o endereço de embarque: a lista já mostra só os horários que o ônibus consegue cumprir. Depois escolha a data e o horário da visita. A supervisão analisa o pedido e confirma a visita.</p><form id=vpub novalidate><label>Escola ou grupo<input name=escola required autocomplete=organization></label><label>Transporte<select name=transporte><option>Transporte próprio</option><option>Ônibus do Sesc</option></select></label><div class=medw data-tr data-ends hidden><label class=chk><input type=checkbox name=varios> Embarque em mais de um endereço, antes de ir ao Sesc</label><div data-endlist>' + rowEnd('') + '</div><p data-maiswrap hidden><button type=button class="btn g" data-logact=mais-end>Incluir outro endereço</button></p><p class=mut data-maiswrap hidden>A conta soma uma margem em cada trecho, para imprevisto.</p>' + mapHtml() + '</div><div class=medw data-tr hidden data-logres><b class=mlb>Horários do ônibus</b><div class=mut data-logmsg>Ao pedir o ônibus, informe o endereço. O embarque na origem e no destino aparecem aqui.</div></div><label>Data<input name=data type=date required></label><label>Horário da visita no Sesc<select name=hora required><option value="">Escolha a data primeiro</option></select></label><p class=mut data-onibushint hidden>Mostrando só os horários que o ônibus consegue cumprir neste dia, já com o trajeto do endereço informado.</p><label>Nº de pessoas<input name=alunos type=number min=1 max=500></label><label>Tipo de instituição<select name=tipo>' + TIPOS.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') + '</select></label><label>Faixa etária / ano ou série<input name=serie></label><label>Responsável pelo grupo<input name=resp autocomplete=name></label><label>Telefone<input name=contato type=tel autocomplete=tel required></label><label>E-mail<input name=email type=email autocomplete=email required></label><label>Pessoas com deficiência (quantas e qual)<input name=pcd></label><label>Observações da visita<textarea name=obs rows=3 placeholder="Acessibilidade, interesses, temas"></textarea></label><div class=vfoot><label class=chk><input type=checkbox name=lgpd> Li a política de privacidade e autorizo o uso desses dados para analisar e agendar a visita.</label><button type=button class="btn g" data-logact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Enviar solicitação</button></div></form></section>';
   }
   function bootPublico() {
     var hold = document.getElementById('visita-pub');
@@ -762,22 +765,113 @@
       lgpd: !!(f.elements.lgpd && f.elements.lgpd.checked)
     };
   }
-  function sucesso(r) {
+  var ULTIMO = null;
+  function linhasComp(ctx, texto, max) {
+    var out = [], cur = '';
+    String(texto || '').split(' ').forEach(function (w) {
+      var t = cur ? cur + ' ' + w : w;
+      if (ctx.measureText(t).width > max && cur) { out.push(cur); cur = w; }
+      else cur = t;
+    });
+    if (cur) out.push(cur);
+    return out.length ? out : [''];
+  }
+  function comprovanteVisita(r, d) {
+    r = r || {}; d = d || {};
+    var w = 900, pad = 56;
+    var c = document.createElement('canvas');
+    c.width = w;
+    var ctx = c.getContext('2d');
+    ctx.font = '700 28px Nunito, sans-serif';
+    var blocos = [];
+    blocos.push({ t: 'Letras & Filetes · Sesc Piracicaba', f: '400 40px Bevan, Georgia, serif', c: '#2d2e5f', gap: 18 });
+    blocos.push({ t: 'Solicitação de visita registrada', f: '800 30px Nunito, sans-serif', c: '#c4301b', gap: 26 });
+    blocos.push({ t: d.escola || '', f: '800 34px Nunito, sans-serif', c: '#23243f', gap: 12 });
+    blocos.push({ t: diaSemana(d.data) + ', ' + fdBr(d.data), f: '700 28px Nunito, sans-serif', c: '#23243f', gap: 8 });
+    blocos.push({ t: 'Visita às ' + (d.hora || '') + (r.fim ? ', até ' + r.fim : ''), f: '800 30px Nunito, sans-serif', c: '#23243f', gap: 14 });
+    blocos.push({ t: d.transporte || '', f: '700 26px Nunito, sans-serif', c: '#23243f', gap: 14 });
+    var emb0 = (r.embarques && r.embarques[0]) || (r.embOrigem ? { hora: r.embOrigem, endereco: (d.enderecos || [])[0] || '' } : null);
+    if (emb0) {
+      blocos.push({ t: 'Embarque na origem às ' + emb0.hora, f: '800 28px Nunito, sans-serif', c: '#2d2e5f', gap: 6 });
+      if (emb0.endereco) blocos.push({ t: emb0.endereco, f: '700 24px Nunito, sans-serif', c: '#2d2e5f', gap: 8 });
+      (r.embarques || []).slice(1).forEach(function (eb) {
+        blocos.push({ t: 'Parada às ' + eb.hora + (eb.endereco ? ' · ' + eb.endereco : ''), f: '700 24px Nunito, sans-serif', c: '#2d2e5f', gap: 6 });
+      });
+      blocos.push({ t: 'Chegada ao Sesc às ' + (d.hora || ''), f: '700 25px Nunito, sans-serif', c: '#2d2e5f', gap: 6 });
+      if (r.fim) blocos.push({ t: 'Mediação até ' + r.fim, f: '700 25px Nunito, sans-serif', c: '#2d2e5f', gap: 6 });
+      if (r.embSesc) blocos.push({ t: 'Saída do Sesc para a volta às ' + r.embSesc, f: '800 28px Nunito, sans-serif', c: '#2d2e5f', gap: 12 });
+    } else if (r.pendente && d.transporte === 'Ônibus do Sesc') {
+      blocos.push({ t: 'Embarque do ônibus: a supervisão confirma.', f: '700 25px Nunito, sans-serif', c: '#2d2e5f', gap: 12 });
+    }
+    blocos.push({ t: 'A visita será confirmada pela supervisão da mediação cultural.', f: '800 24px Nunito, sans-serif', c: '#6b6c85', gap: 8 });
+    var y = 78;
+    blocos.forEach(function (b) {
+      ctx.font = b.f;
+      y += linhasComp(ctx, b.t, w - pad * 2).length * 40 + b.gap;
+    });
+    c.height = y + 36;
+    ctx.fillStyle = '#faf6ec';
+    ctx.fillRect(0, 0, w, c.height);
+    ctx.fillStyle = '#2d2e5f';
+    ctx.fillRect(0, 0, w, 18);
+    ctx.fillStyle = '#c4301b';
+    ctx.fillRect(0, 18, w, 8);
+    ctx.fillStyle = '#ebb819';
+    ctx.fillRect(0, 26, w, 6);
+    y = 78;
+    blocos.forEach(function (b) {
+      ctx.font = b.f;
+      ctx.fillStyle = b.c;
+      linhasComp(ctx, b.t, w - pad * 2).forEach(function (ln) { ctx.fillText(ln, pad, y); y += 40; });
+      y += b.gap;
+    });
+    return c;
+  }
+  async function salvarComprovanteVisita() {
+    if (!ULTIMO) return;
+    var canvas = comprovanteVisita(ULTIMO.r, ULTIMO.d);
+    var blob = await new Promise(function (ok) { canvas.toBlob(ok, 'image/png'); });
+    if (!blob) return avisar('Não foi possível gerar o comprovante.');
+    var file = new File([blob], 'comprovante-visita-letras-filetes.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Comprovante da solicitação de visita' }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2500);
+  }
+  function sucesso(r, d) {
     var hold = document.getElementById('visita-pub');
     if (!hold) return;
+    r = r || {}; d = d || {};
+    ULTIMO = { r: r, d: d };
+    var faixaTxt = r.fim ? 'das ' + (d.hora || '') + ' às ' + r.fim : 'às ' + (d.hora || '');
+    var resumo = '<div class=vconf><span class=vconf-l>Horário reservado</span><b class=vconf-t>' + esc(diaSemana(d.data) + ', ' + fdBr(d.data)) + '</b><b class=vconf-t>' + esc(faixaTxt) + '</b><span class=vconf-s>' + esc(d.escola || '') + (d.transporte ? ' · ' + esc(d.transporte) : '') + '</span></div>';
     var extra = '';
-    if (r && (r.embOrigem || (r.embarques && r.embarques.length))) {
-      extra = '<div class=medw><b class=mlb>Horários previstos do ônibus</b><div class=mut style="white-space:pre-wrap">' + esc(textoRes(r, r.hora || '')) + '</div></div>';
-    } else if (r && r.pendente) {
+    var embL = (r.embarques && r.embarques.length ? r.embarques : (r.embOrigem ? [{ hora: r.embOrigem, endereco: (d.enderecos || [])[0] || '' }] : []));
+    if (embL.length) {
+      var linhasBus = embL.map(function (eb, i) {
+        return '<div class=vbus-r><b class=vbus-t>' + esc(eb.hora) + '</b><span>' + (i === 0 ? 'O ônibus busca o grupo neste endereço' : 'Parada de embarque') + (eb.endereco ? ' · ' + esc(eb.endereco) : '') + '</span></div>';
+      });
+      linhasBus.push('<div class=vbus-r><b class=vbus-t>' + esc(d.hora || '') + '</b><span>Chegada ao Sesc e início da visita</span></div>');
+      if (r.fim) linhasBus.push('<div class=vbus-r><b class=vbus-t>' + esc(r.fim) + '</b><span>Fim da mediação' + (r.duracao ? ' (' + r.duracao + ' min)' : '') + (r.encurtada ? ', ajustado para o ônibus buscar a próxima visita' : '') + '</span></div>');
+      if (r.embSesc) linhasBus.push('<div class=vbus-r><b class=vbus-t>' + esc(r.embSesc) + '</b><span>O ônibus sai do Sesc para a volta</span></div>');
+      extra = '<div class=medw><b class=mlb>Horários previstos do ônibus</b><div class=vbus>' + linhasBus.join('') + '</div>' + (r.estimativa ? '<p class=mut>O tempo de rua é uma estimativa.</p>' : '') + '</div>';
+    } else if (r.pendente && d.transporte === 'Ônibus do Sesc') {
       extra = '<p>A supervisão ainda vai confirmar o horário de embarque.</p>';
     }
-    var aviso = r && r.emailAviso ? String(r.emailAviso) : '';
-    var corte = aviso.indexOf('O e-mail de aviso não saiu');
-    if (corte >= 0) aviso = aviso.slice(0, corte).replace(/\s+$/, '');
-    var mail = aviso
-      ? '<p>' + esc(aviso) + '</p>'
-      : '<p>Sua solicitação reservou o horário e será analisada. Em breve você recebe informações se está confirmada.</p>';
-    hold.innerHTML = '<section class="card vpub"><h2>Solicitação enviada</h2><p>A supervisão da mediação cultural analisa o pedido. Em breve você recebe informações se a visita está confirmada. Quando confirmada, a supervisão entra em contato.</p>' + mail + extra + '<p><button type=button class=btn data-logact=outra>Enviar outra solicitação</button></p></section>';
+    var img = '';
+    try { img = comprovanteVisita(r, d).toDataURL('image/png'); } catch (e) {}
+    var comp = img
+      ? '<img class=logcomp src="' + img + '" alt="Comprovante da solicitação de visita">' +
+        '<p><button type=button class="btn vcomp" data-logact=salvar-comprovante>Baixar comprovante</button></p>' +
+        '<p class=mut>No celular, o botão abre a opção de salvar a imagem na galeria. No computador, o arquivo vai para a pasta de downloads. A imagem acima também pode ser salva com um toque longo.</p>'
+      : '';
+    hold.innerHTML = '<section class="card vpub"><h2>Solicitação enviada</h2>' + resumo + '<p>O horário ficou reservado. A supervisão da mediação cultural analisa o pedido e entra em contato quando a visita for confirmada.</p>' + comp + extra + '<p><button type=button class="btn g" data-logact=outra>Enviar outra solicitação</button></p></section>';
   }
   async function enviarPublico(f) {
     var d = coletarPublico(f);
@@ -793,7 +887,10 @@
     try {
       var r = await window.painelLogistica(Object.assign({ acao: 'enviar' }, d));
       r.hora = d.hora;
-      sucesso(r);
+      // A função devolve os horários calculados sem a marca de cálculo ok; o envio
+      // só é aceito quando o trajeto coube (ou ficou pendente), então marcamos aqui.
+      r.ok = !r.pendente;
+      sucesso(r, d);
     } catch (e) {
       if (e && e.status === 409) {
         avisar(e.message);
@@ -804,7 +901,7 @@
       if (rede && window.painelSolicitarVisita) {
         try {
           await window.painelSolicitarVisita(Object.assign({}, d, { logisticaMotivo: 'A supervisão confirma o horário de embarque.' }));
-          sucesso({ pendente: true });
+          sucesso({ pendente: true }, d);
           return;
         } catch (e2) {}
       }
@@ -975,6 +1072,7 @@
       if (lgpd) lgpd.hidden = true;
       return;
     }
+    if (act === 'salvar-comprovante') { e.preventDefault(); salvarComprovanteVisita(); return; }
     if (act === 'outra') { var hold = document.getElementById('visita-pub'); if (hold) { hold.innerHTML = publico(); sync(hold.querySelector('#vpub')); } }
   }
 
@@ -990,7 +1088,7 @@
   if (!document.getElementById('log-css')) {
     var s = document.createElement('style');
     s.id = 'log-css';
-    s.textContent = '#logcal .calbar a.btn{text-decoration:none;color:#fff}.medw input[type=time][readonly]{background:#f4f1e8}.vpub{max-width:760px;margin:0 auto}#vpub .vfoot{grid-column:1/-1;display:grid;grid-template-columns:auto auto;grid-template-areas:"consent consent" "privacy submit";justify-content:space-between;align-items:center;gap:12px 16px;margin-top:2px;padding-top:12px;border-top:1.5px solid #ead9a4}#vpub .vfoot .chk{grid-area:consent;align-items:flex-start;gap:10px;margin:0;font-size:14.5px;font-weight:700;line-height:1.4}#vpub .vfoot .chk input{width:18px;height:18px;min-width:18px;margin:2px 0 0;padding:0;flex:none;accent-color:#2d2e5f}#vpub .vfoot .btn{align-self:center;width:auto;margin:0;white-space:nowrap}#vpub .vfoot [data-logact=privacidade]{grid-area:privacy;justify-self:start}#vpub .vfoot [type=submit]{grid-area:submit;justify-self:end}@media(max-width:700px){#vpub .vfoot{grid-template-columns:1fr;grid-template-areas:"consent" "privacy" "submit"}#vpub .vfoot .btn{width:100%;white-space:normal;justify-self:stretch}}.vpub h2{font-family:Bevan,Georgia,serif;font-weight:400;color:#2d2e5f;font-size:1.6rem}[data-logmsg]{white-space:pre-wrap}.endrow{display:flex;gap:8px;align-items:end}.endrow label{flex:1}.endrow .btn{flex:none}.logmap{margin-top:8px;border:1.5px solid #d4d4e0;border-radius:10px;overflow:hidden;background:#eef0f6}.logmap iframe{display:block;width:100%;height:220px;border:0}#logvisitas .it{align-items:end}#logcal .cg{min-width:0}#logcal .logchip{display:block;width:100%;margin-top:2px;padding:1px 4px;border-radius:4px;font:700 11px Nunito,sans-serif;line-height:1.2;text-align:left;white-space:normal;cursor:pointer}#logcal .logsol{background:#fff;color:#8a5a00;border:1.5px dashed #c48a12}#logcal .logfeito{background:#f6e4e4;color:#7a3030;border:1.5px solid #e4c4c4}#logcal .logchip.logbus{background:#d7f3ea;color:#0c6b5a;border:1.5px solid #9ed9c8;display:flex;flex-direction:column;align-items:flex-start;gap:1px;white-space:normal;text-align:left}#logcal .logchip.logbus.logsol{border-style:dashed}#logcal .logchip b{font-size:9px;letter-spacing:.02em;text-transform:uppercase}#logcal .logscroll{overflow:auto;max-width:100%;max-height:min(78vh,calc(100dvh - 7rem));overscroll-behavior:contain}#logcal .loggrade{border-collapse:separate;border-spacing:0;border-left:1px solid #ead9a4;min-width:1100px;font-size:12.5px}#logcal .loggrade th{position:sticky;top:0;z-index:3;background:#2d2e5f;color:#fff;font-weight:700;text-align:left;padding:6px 8px;white-space:nowrap;box-shadow:0 1px 0 #2d2e5f}#logcal .loggrade th:first-child{box-shadow:-1px 0 0 #2d2e5f,0 1px 0 #2d2e5f}#logcal .loggrade td{border-right:1px solid #ead9a4;border-bottom:1px solid #ead9a4;padding:6px 8px;vertical-align:top;background:#fff}#logcal .loggrade tbody tr:first-child td{border-top:1px solid #ead9a4}#logcal .loggrade td.mes{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:800;text-align:center;background:#f6e4e4;letter-spacing:.04em}#logcal .loggrade tr.bus td{background:#e5f6f0}#logcal .loggrade td.qtd{text-align:center;font-weight:800}#logcal .loglink{background:none;border:0;padding:0;color:#2d2e5f;font-weight:800;text-decoration:underline;cursor:pointer;font:inherit;text-align:left}#logcal .bustit{display:block;font-size:10px;font-weight:800;color:#0c6b5a;margin-top:2px}#logcal .loggrade tr.bus td.mes{background:#f6e4e4;color:#2d2e5f}html.sovis nav,html.sovis #wa,html.sovis #authbtn,html.sovis .vsel{display:none!important}html.sovis [data-hhome]{cursor:default}#logdev>summary{display:block;cursor:pointer;background:#2d2e5f;color:#fff;border-radius:10px;padding:10px 14px;list-style:none;font-weight:800}#logdev>summary::-webkit-details-marker{display:none}#logdev>summary::before{content:"▸ "}#logdev[open]>summary::before{content:"▾ "}#logdev[open]>summary{margin-bottom:12px}#logdev:not([open])>:not(summary){display:none}#logmail{grid-template-columns:1fr}#logmail .btn{justify-self:start;width:auto}h2.logsec{margin:8px 2px 12px;font-size:1.55rem;line-height:1.2}';
+    s.textContent = '#logcal .calbar a.btn{text-decoration:none;color:#fff}.medw input[type=time][readonly]{background:#f4f1e8}.vpub{max-width:760px;margin:0 auto}#vpub .vfoot{grid-column:1/-1;display:grid;grid-template-columns:auto auto;grid-template-areas:"consent consent" "privacy submit";justify-content:space-between;align-items:center;gap:12px 16px;margin-top:2px;padding-top:12px;border-top:1.5px solid #ead9a4}#vpub .vfoot .chk{grid-area:consent;align-items:flex-start;gap:10px;margin:0;font-size:14.5px;font-weight:700;line-height:1.4}#vpub .vfoot .chk input{width:18px;height:18px;min-width:18px;margin:2px 0 0;padding:0;flex:none;accent-color:#2d2e5f}#vpub .vfoot .btn{align-self:center;width:auto;margin:0;white-space:nowrap}#vpub .vfoot [data-logact=privacidade]{grid-area:privacy;justify-self:start}#vpub .vfoot [type=submit]{grid-area:submit;justify-self:end}@media(max-width:700px){#vpub .vfoot{grid-template-columns:1fr;grid-template-areas:"consent" "privacy" "submit"}#vpub .vfoot .btn{width:100%;white-space:normal;justify-self:stretch}}.vpub h2{font-family:Bevan,Georgia,serif;font-weight:400;color:#2d2e5f;font-size:1.6rem}[data-logmsg]{white-space:pre-wrap}.endrow{display:flex;gap:8px;align-items:end}.endrow label{flex:1}.endrow .btn{flex:none}.logmap{margin-top:8px;border:1.5px solid #d4d4e0;border-radius:10px;overflow:hidden;background:#eef0f6}.logmap iframe{display:block;width:100%;height:220px;border:0}#logvisitas .it{align-items:end}#logcal .cg{min-width:0}#logcal .logchip{display:block;width:100%;margin-top:2px;padding:1px 4px;border-radius:4px;font:700 11px Nunito,sans-serif;line-height:1.2;text-align:left;white-space:normal;cursor:pointer}#logcal .logsol{background:#fff;color:#8a5a00;border:1.5px dashed #c48a12}#logcal .logfeito{background:#f6e4e4;color:#7a3030;border:1.5px solid #e4c4c4}#logcal .logchip.logbus{background:#d7f3ea;color:#0c6b5a;border:1.5px solid #9ed9c8;display:flex;flex-direction:column;align-items:flex-start;gap:1px;white-space:normal;text-align:left}#logcal .logchip.logbus.logsol{border-style:dashed}#logcal .logchip b{font-size:9px;letter-spacing:.02em;text-transform:uppercase}#logcal .logscroll{overflow:auto;max-width:100%;max-height:min(78vh,calc(100dvh - 7rem));overscroll-behavior:contain}#logcal .loggrade{border-collapse:separate;border-spacing:0;border-left:1px solid #ead9a4;min-width:1100px;font-size:12.5px}#logcal .loggrade th{position:sticky;top:0;z-index:3;background:#2d2e5f;color:#fff;font-weight:700;text-align:left;padding:6px 8px;white-space:nowrap;box-shadow:0 1px 0 #2d2e5f}#logcal .loggrade th:first-child{box-shadow:-1px 0 0 #2d2e5f,0 1px 0 #2d2e5f}#logcal .loggrade td{border-right:1px solid #ead9a4;border-bottom:1px solid #ead9a4;padding:6px 8px;vertical-align:top;background:#fff}#logcal .loggrade tbody tr:first-child td{border-top:1px solid #ead9a4}#logcal .loggrade td.mes{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:800;text-align:center;background:#f6e4e4;letter-spacing:.04em}#logcal .loggrade tr.bus td{background:#e5f6f0}#logcal .loggrade td.qtd{text-align:center;font-weight:800}#logcal .loglink{background:none;border:0;padding:0;color:#2d2e5f;font-weight:800;text-decoration:underline;cursor:pointer;font:inherit;text-align:left}#logcal .bustit{display:block;font-size:10px;font-weight:800;color:#0c6b5a;margin-top:2px}#logcal .loggrade tr.bus td.mes{background:#f6e4e4;color:#2d2e5f}html.sovis nav,html.sovis #wa,html.sovis #authbtn,html.sovis .vsel{display:none!important}html.sovis [data-hhome]{cursor:default}#logdev>summary{display:block;cursor:pointer;background:#2d2e5f;color:#fff;border-radius:10px;padding:10px 14px;list-style:none;font-weight:800}#logdev>summary::-webkit-details-marker{display:none}#logdev>summary::before{content:"▸ "}#logdev[open]>summary::before{content:"▾ "}#logdev[open]>summary{margin-bottom:12px}#logdev:not([open])>:not(summary){display:none}#logmail{grid-template-columns:1fr}#logmail .btn{justify-self:start;width:auto}h2.logsec{margin:8px 2px 12px;font-size:1.55rem;line-height:1.2}.vconf{display:block;border:2.5px solid #2d2e5f;border-left:10px solid #ebb819;border-radius:12px;background:#fff;padding:12px 16px;margin:12px 0}.vconf-l{display:block;font:800 12px Nunito,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#c4301b;margin-bottom:4px}.vconf-t{display:block;font:800 1.35rem Nunito,sans-serif;color:#2d2e5f;line-height:1.25}.vconf-s{display:block;font:700 .95rem Nunito,sans-serif;color:#4a4b63;margin-top:4px}.logcomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.btn.vcomp{width:100%;font-size:1.1rem;padding:14px 18px}.vbus{display:grid;gap:8px;margin-top:6px}.vbus-r{display:flex;gap:12px;align-items:baseline}.vbus-t{font:800 1.2rem Nunito,sans-serif;color:#2d2e5f;min-width:62px;flex:none}';
     document.head.appendChild(s);
   }
 
