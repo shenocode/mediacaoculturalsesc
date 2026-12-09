@@ -104,13 +104,20 @@ function cfgDe(raw: Record<string, unknown> | null): Cfg {
   if (durMin > durPadrao) durMin = durPadrao;
   return {
     enderecoSesc: String(raw?.enderecoSesc || "").trim(),
-    horarios: lista.length ? lista : ["09:00", "10:30", "14:00", "15:30"],
+    horarios: lista.length ? lista : gradePadrao(),
     durPadrao,
     durMin,
     margem: clamp(raw?.margem, 0, 60, 10),
     lotacao: clamp(raw?.lotacao, 1, 80, 40),
     grades,
   };
+}
+
+// Grade padrão: 8:00 às 20:00, de 15 em 15 minutos (igual à do painel).
+function gradePadrao(): string[] {
+  const o: string[] = [];
+  for (let t = 8 * 60; t <= 20 * 60; t += 15) o.push(("0" + Math.floor(t / 60)).slice(-2) + ":" + ("0" + (t % 60)).slice(-2));
+  return o;
 }
 
 function horariosDia(cfg: Cfg, dia: string) {
@@ -361,15 +368,15 @@ function ocupa(v: Visita) {
 }
 
 /** Horário da lista já comprometido: mesmo início ou início dentro da visita. */
-function ocupaHorario(v: Visita, hora: string, durPadrao: number) {
+function ocupaHorario(v: Visita, hora: string, _durPadrao: number) {
   if (!ocupa(v)) return false;
   if (v.hora === hora) return true;
   const slot = toMin(hora);
   const ini = toMin(v.hora);
   if (slot == null || ini == null) return false;
-  let fim = toMin(v.fim);
-  if (fim == null || fim <= ini) fim = ini + Math.max(20, durPadrao || 60);
-  return slot >= ini && slot < fim;
+  // Bloqueio fixo de 1h a partir do início da visita: reservou 8:00, o próximo
+  // horário oferecido é 9:00. Vale para ônibus e transporte próprio.
+  return slot >= ini && slot < ini + 60;
 }
 
 function onibus(v: Visita) {
