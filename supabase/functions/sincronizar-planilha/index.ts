@@ -765,55 +765,78 @@ Deno.serve(async (req) => {
       body: JSON.stringify({ valueInputOption: "USER_ENTERED", data }),
     });
 
-    const req = pedidosFormato(rel.properties.sheetId);
-    const regras = rel.conditionalFormats || [];
-    for (let i = regras.length - 1; i >= 0; i--) req.push({ deleteConditionalFormatRule: { sheetId: rel.properties.sheetId, index: i } });
-    req.push(regraCond(rel.properties.sheetId, '=$A13="Total"', { backgroundColor: CREAM, textFormat: { bold: true, foregroundColor: NAVY } }));
-    req.push(regraCond(rel.properties.sheetId, '=$A13="Data"', { backgroundColor: NAVY, textFormat: { bold: true, foregroundColor: WHITE } }));
-    req.push(regraCond(rel.properties.sheetId, '=$A13="Ativações livres do educativo"', { backgroundColor: WHITE, textFormat: { bold: true, foregroundColor: NAVY } }));
-    (rel.charts || []).forEach((c) => req.push({ deleteEmbeddedObject: { objectId: c.chartId } }));
-    pedidosGraficos(rel.properties.sheetId, dadosAba.properties.sheetId).forEach((c) => req.push(c));
-    if (notasVazias) {
-      const id = notasAba.properties.sheetId;
-      const baseFmt = {
-        backgroundColor: WHITE,
-        textFormat: texto(INK, 11, false),
-        verticalAlignment: "MIDDLE",
-        wrapStrategy: "WRAP",
-      };
-      req.push({ mergeCells: { range: caixa(id, 0, 0, 1, 3), mergeType: "MERGE_ALL" } });
-      req.push({ mergeCells: { range: caixa(id, 1, 0, 2, 3), mergeType: "MERGE_ALL" } });
-      req.push(fmt(id, 0, 0, 1, 3, { ...baseFmt, textFormat: texto(NAVY, 20, true) }));
-      req.push(fmt(id, 1, 0, 2, 3, { ...baseFmt, textFormat: texto(MUTED, 11, false) }));
-      req.push(fmt(id, 3, 0, 4, 3, {
-        ...baseFmt,
-        backgroundColor: NAVY,
-        textFormat: texto(WHITE, 11, true),
-      }));
-      [[0, 140], [1, 220], [2, 460]].forEach(([i, px]) => {
+    // Duas sincronizações ao mesmo tempo disputam os gráficos: a primeira
+    // recria e a segunda fica com IDs que já não existem ("No embedded
+    // object"). Nesse caso relemos os metadados da planilha e tentamos
+    // de novo com os IDs atuais (até 2 novas tentativas).
+    const montarPedidosFinais = (relSheet: typeof rel) => {
+      const req = pedidosFormato(relSheet.properties.sheetId);
+      const regras = relSheet.conditionalFormats || [];
+      for (let i = regras.length - 1; i >= 0; i--) req.push({ deleteConditionalFormatRule: { sheetId: relSheet.properties.sheetId, index: i } });
+      req.push(regraCond(relSheet.properties.sheetId, '=$A13="Total"', { backgroundColor: CREAM, textFormat: { bold: true, foregroundColor: NAVY } }));
+      req.push(regraCond(relSheet.properties.sheetId, '=$A13="Data"', { backgroundColor: NAVY, textFormat: { bold: true, foregroundColor: WHITE } }));
+      req.push(regraCond(relSheet.properties.sheetId, '=$A13="Ativações livres do educativo"', { backgroundColor: WHITE, textFormat: { bold: true, foregroundColor: NAVY } }));
+      (relSheet.charts || []).forEach((c) => req.push({ deleteEmbeddedObject: { objectId: c.chartId } }));
+      pedidosGraficos(relSheet.properties.sheetId, dadosAba.properties.sheetId).forEach((c) => req.push(c));
+      if (notasVazias) {
+        const id = notasAba.properties.sheetId;
+        const baseFmt = {
+          backgroundColor: WHITE,
+          textFormat: texto(INK, 11, false),
+          verticalAlignment: "MIDDLE",
+          wrapStrategy: "WRAP",
+        };
+        req.push({ mergeCells: { range: caixa(id, 0, 0, 1, 3), mergeType: "MERGE_ALL" } });
+        req.push({ mergeCells: { range: caixa(id, 1, 0, 2, 3), mergeType: "MERGE_ALL" } });
+        req.push(fmt(id, 0, 0, 1, 3, { ...baseFmt, textFormat: texto(NAVY, 20, true) }));
+        req.push(fmt(id, 1, 0, 2, 3, { ...baseFmt, textFormat: texto(MUTED, 11, false) }));
+        req.push(fmt(id, 3, 0, 4, 3, {
+          ...baseFmt,
+          backgroundColor: NAVY,
+          textFormat: texto(WHITE, 11, true),
+        }));
+        [[0, 140], [1, 220], [2, 460]].forEach(([i, px]) => {
+          req.push({
+            updateDimensionProperties: {
+              range: { sheetId: id, dimension: "COLUMNS", startIndex: i, endIndex: i + 1 },
+              properties: { pixelSize: px },
+              fields: "pixelSize",
+            },
+          });
+        });
         req.push({
           updateDimensionProperties: {
-            range: { sheetId: id, dimension: "COLUMNS", startIndex: i, endIndex: i + 1 },
-            properties: { pixelSize: px },
+            range: { sheetId: id, dimension: "ROWS", startIndex: 1, endIndex: 2 },
+            properties: { pixelSize: 48 },
             fields: "pixelSize",
           },
         });
-      });
-      req.push({
-        updateDimensionProperties: {
-          range: { sheetId: id, dimension: "ROWS", startIndex: 1, endIndex: 2 },
-          properties: { pixelSize: 48 },
-          fields: "pixelSize",
-        },
-      });
-      req.push({
-        updateSheetProperties: {
-          properties: { sheetId: id, tabColor: GOLD, gridProperties: { frozenRowCount: 4 } },
-          fields: "tabColor,gridProperties.frozenRowCount",
-        },
-      });
+        req.push({
+          updateSheetProperties: {
+            properties: { sheetId: id, tabColor: GOLD, gridProperties: { frozenRowCount: 4 } },
+            fields: "tabColor,gridProperties.frozenRowCount",
+          },
+        });
+      }
+      return req;
+    };
+
+    let relAtual = rel;
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      try {
+        const req = montarPedidosFinais(relAtual);
+        await gfetch(base + ":batchUpdate", access, { method: "POST", body: JSON.stringify({ requests: req }) });
+        break;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        const disputa = /No embedded object|does not exist|conditional/i.test(msg);
+        if (!disputa || tentativa === 2) throw e;
+        const m = await gfetch(base + "?fields=sheets(properties,charts(chartId),conditionalFormats)", access) as typeof meta;
+        const r = (m.sheets || []).find((s) => s.properties.title === ABA_REL);
+        if (!r) throw e;
+        relAtual = r;
+      }
     }
-    await gfetch(base + ":batchUpdate", access, { method: "POST", body: JSON.stringify({ requests: req }) });
     return json({ ok: true, grupos: bases.grupos, livres: bases.livres, graficos: GRAFICOS_FIXOS.length });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Não foi possível atualizar a planilha.";
