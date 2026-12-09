@@ -18,6 +18,24 @@
     });
   }
   function horaOk(s) { return HORA.test(String(s || '')); }
+  // Bloqueio do formulário público: horário reservado bloqueia também os 60 min
+  // seguintes (reservou 8:00, o próximo horário livre é 9:00). Vale para ônibus e
+  // para transporte próprio. A supervisão consegue agendar mesmo assim, com aviso.
+  var BLOQUEIO_MIN = 60;
+  function hMin(s) {
+    var m = String(s || '').match(/^(\d{2}):(\d{2})$/);
+    return m ? (+m[1]) * 60 + (+m[2]) : null;
+  }
+  function bloqueia(visitaHora, slot) {
+    var ini = hMin(visitaHora), s = hMin(slot);
+    return ini != null && s != null && s >= ini && s < ini + BLOQUEIO_MIN;
+  }
+  // Grade padrão: 8:00 às 20:00, de 15 em 15 minutos.
+  function gradePadrao() {
+    var o = [];
+    for (var t = 8 * 60; t <= 20 * 60; t += 15) o.push(('0' + Math.floor(t / 60)).slice(-2) + ':' + ('0' + (t % 60)).slice(-2));
+    return o;
+  }
   function maisMin(hora, add) {
     var m = String(hora || '').match(/^(\d{2}):(\d{2})$/);
     if (!m) return '';
@@ -63,7 +81,7 @@
     if (durMin > durPadrao) durMin = durPadrao;
     return {
       enderecoSesc: String(raw.enderecoSesc || '').trim(),
-      horarios: horas.length ? horas : ['09:00', '10:30', '14:00', '15:30'],
+      horarios: horas.length ? horas : gradePadrao(),
       durPadrao: durPadrao,
       durMin: durMin,
       margem: num(raw.margem, 10, 0, 60),
@@ -139,7 +157,7 @@
   function slotHtml(v) {
     var atual = typeof v === 'string' ? v : '';
     var id = 'hs-' + Math.random().toString(36).slice(2, 9);
-    return '<label>Horário da visita no Sesc<input name=hora type=time step=60 data-slot data-atual="' + esc(atual) + '" value="' + esc(atual) + '" list="' + id + '"><datalist id="' + id + '"></datalist></label><p class=mut data-slothint>Sugestões da grade do dia; você também pode digitar outro horário (ex.: 15:30).</p>';
+    return '<label>Horário da visita no Sesc<input name=hora type=time step=60 data-slot data-atual="' + esc(atual) + '" value="' + esc(atual) + '" list="' + id + '"><datalist id="' + id + '"></datalist></label><p class=mut data-slothint>Sugestões da grade do dia; você também pode digitar outro horário (ex.: 15:30).</p><p data-conflito hidden style="margin:6px 0 0;padding:8px 10px;border-radius:8px;background:#fff3cd;border:1px solid #e0a800;color:#5c4400;font-size:13px"></p>';
   }
   function endsHtml(v) {
     var list = Array.isArray(v) ? v.filter(Boolean) : [];
@@ -176,13 +194,7 @@
       var html = horas.map(function (h) {
         var ocup = visitas.some(function (v) {
           if (v.id === vid) return false;
-          if (v.hora === h) return true;
-          var slot = (function (s) { var m = String(s || '').match(/^(\d{2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null; })(h);
-          var ini = (function (s) { var m = String(s || '').match(/^(\d{2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null; })(v.hora);
-          if (slot == null || ini == null) return false;
-          var fim = (function (s) { var m = String(s || '').match(/^(\d{2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null; })(v.fim);
-          if (fim == null || fim <= ini) fim = ini + dur;
-          return slot >= ini && slot < fim;
+          return bloqueia(v.hora, h);
         });
         return '<option value="' + h + '">' + h + (ocup ? ' (reservado)' : '') + '</option>';
       }).join('');
@@ -192,6 +204,30 @@
       if (sel.value) sel.dataset.atual = sel.value;
       var hint = f.querySelector('[data-slothint]');
       if (hint) hint.hidden = !horas.length;
+      // Aviso em destaque quando o horário escolhido encavala com outra visita
+      // (bloqueio de 1h ou cruzamento real dos intervalos). A supervisão pode salvar mesmo assim.
+      var aviso = f.querySelector('[data-conflito]');
+      if (aviso) {
+        var mEsc = hMin(sel.value || '');
+        var conf = [];
+        if (mEsc != null) {
+          visitas.forEach(function (v) {
+            if (v.id === vid) return;
+            var ini = hMin(v.hora);
+            if (ini == null) return;
+            var fimV = hMin(v.fim);
+            if (fimV == null || fimV <= ini) fimV = ini + dur;
+            if ((mEsc >= ini && mEsc < ini + BLOQUEIO_MIN) || (mEsc < fimV && ini < mEsc + dur)) conf.push(v);
+          });
+        }
+        if (conf.length) {
+          aviso.hidden = false;
+          aviso.textContent = 'Atenção: este horário encavala com ' + conf.map(function (v) { return 'a visita das ' + (v.hora || '?') + (v.escola ? ' (' + v.escola + ')' : ''); }).join(' e ') + '. A regra pede 1h entre uma visita e outra. Você pode salvar mesmo assim.';
+        } else {
+          aviso.hidden = true;
+          aviso.textContent = '';
+        }
+      }
     }
     var on = f.elements.transporte && f.elements.transporte.value === 'Ônibus do Sesc';
     var varios = f.elements.varios && f.elements.varios.checked;
@@ -549,7 +585,7 @@
   function painelCard() {
     var c = cfgAtual();
     queueMicrotask(carregarAviso);
-    return calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres (já solicitados ou confirmados ficam fora). O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">E-mail das solicitações</h3><p class=d>O e-mail abaixo recebe as solicitações. O remetente é o endereço que aparece como origem do aviso.</p><form id=logmail><label>E-mail que recebe as solicitações<input name=email type=email placeholder="supervisao@..."></label><label>Remetente<input name=de value="' + esc(REMETENTE) + '"></label><button class=btn type=submit>Salvar e-mail</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><button class=btn>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
+    return calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: horário já reservado fica fora, junto com os 60 min seguintes (reservou 8:00, o próximo livre é 9:00). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">E-mail das solicitações</h3><p class=d>O e-mail abaixo recebe as solicitações. O remetente é o endereço que aparece como origem do aviso.</p><form id=logmail><label>E-mail que recebe as solicitações<input name=email type=email placeholder="supervisao@..."></label><label>Remetente<input name=de value="' + esc(REMETENTE) + '"></label><button class=btn type=submit>Salvar e-mail</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><button class=btn>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
   }
   function cfgBody(extra) {
     var c = cfgAtual();
