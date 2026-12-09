@@ -550,7 +550,7 @@
     var corpo = visaoDetalhe
       ? gradeHtml(visitas)
       : '<div class=cw><div class=cg>' + ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map(function (x) { return '<div class=ch0>' + x + '</div>'; }).join('') + cells + '</div></div>';
-    return '<section class="card" id=logcal><h3>Calendário das solicitações</h3><p class=d>Clique num dia para abrir o agendamento já com essa data. Clique numa visita para abrir a ficha dela. O verde é visita com ônibus do Sesc. O tracejado é um pedido em análise (já reserva o horário). A cor clara é o que já está programado. A visão detalhada lista os dados do mês, no formato da planilha de ônibus.</p><div class=calbar><button type=button class="btn g" data-logact=cal-mes data-dir=-1>Mês anterior</button><b>' + esc(nome) + '</b><button type=button class="btn g" data-logact=cal-mes data-dir=1>Próximo mês</button><button type=button class="btn g" data-logact=cal-visao>' + (visaoDetalhe ? 'Voltar ao calendário' : 'Visão detalhada') + '</button><a class="btn g" href="' + esc(location.origin + location.pathname + '?visita=1') + '" target=_blank rel=noopener>Ver formulário de agendamento</a><button type=button class="btn g" data-logact=copiar>Copiar link do formulário</button></div><p class=mut>' + sol + (sol === 1 ? ' solicitação' : ' solicitações') + ' · ' + marcadas + (marcadas === 1 ? ' já programada.' : ' já programadas.') + '</p>' + corpo + '</section>';
+    return '<section class="card" id=logcal><h3>Calendário das solicitações</h3><p class=d>Clique num dia para abrir o agendamento já com essa data. Clique numa visita para abrir a ficha dela. O verde é visita com ônibus do Sesc. O tracejado é um pedido em análise (já reserva o horário). A cor clara é o que já está programado. A visão detalhada lista os dados do mês, no formato da planilha de ônibus.</p><div class=calbar><button type=button class="btn g" data-logact=cal-mes data-dir=-1>Mês anterior</button><b>' + esc(nome) + '</b><button type=button class="btn g" data-logact=cal-mes data-dir=1>Próximo mês</button><button type=button class="btn g" data-logact=cal-visao>' + (visaoDetalhe ? 'Voltar ao calendário' : 'Visão detalhada') + '</button><a class="btn g" href="' + esc(location.origin + '/grupos') + '" target=_blank rel=noopener>Ver formulário de agendamento</a><button type=button class="btn g" data-logact=copiar>Copiar link do formulário</button></div><p class=mut>' + sol + (sol === 1 ? ' solicitação' : ' solicitações') + ' · ' + marcadas + (marcadas === 1 ? ' já programada.' : ' já programadas.') + '</p>' + corpo + '</section>';
   }
   function pintarCal() {
     var box = document.getElementById('logcal');
@@ -925,7 +925,7 @@
     var act = b.dataset.logact;
     var f = b.closest('form');
     if (act === 'copiar') {
-      var url = location.origin + location.pathname + '?visita=1';
+      var url = location.origin + '/grupos';
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { avisar('Link copiado'); }, function () { avisar(url); });
       else avisar(url);
       return;
