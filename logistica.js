@@ -669,7 +669,7 @@
   }
 
   function publico() {
-    return '<section class="card vpub"><h2>Pedir uma visita</h2><p class=d>Mediação cultural · Sesc Piracicaba. Escolha uma data e um horário ainda disponíveis. Se o grupo vier no ônibus do Sesc, informe o endereço de embarque: o mapa e os horários de origem e destino aparecem para você conferir. A supervisão analisa o pedido e confirma a visita.</p><form id=vpub novalidate><label>Escola ou grupo<input name=escola required autocomplete=organization></label><label>Data<input name=data type=date required></label><label>Horário da visita no Sesc<select name=hora required><option value="">Escolha a data primeiro</option></select></label><label>Nº de pessoas<input name=alunos type=number min=1 max=500></label><label>Tipo de instituição<select name=tipo>' + TIPOS.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') + '</select></label><label>Faixa etária / ano ou série<input name=serie></label><label>Responsável pelo grupo<input name=resp autocomplete=name></label><label>Telefone<input name=contato type=tel autocomplete=tel required></label><label>E-mail<input name=email type=email autocomplete=email required></label><label>Pessoas com deficiência (quantas e qual)<input name=pcd></label><label>Transporte<select name=transporte><option>Transporte próprio</option><option>Ônibus do Sesc</option></select></label><div class=medw data-tr data-ends hidden><label class=chk><input type=checkbox name=varios> Embarque em mais de um endereço, antes de ir ao Sesc</label><div data-endlist>' + rowEnd('') + '</div><p data-maiswrap hidden><button type=button class="btn g" data-logact=mais-end>Incluir outro endereço</button></p><p class=mut data-maiswrap hidden>A conta soma uma margem em cada trecho, para imprevisto.</p>' + mapHtml() + '</div><div class=medw data-tr hidden data-logres><b class=mlb>Horários do ônibus</b><div class=mut data-logmsg>Ao pedir o ônibus, informe o endereço. O embarque na origem e no destino aparecem aqui.</div></div><label>Observações da visita<textarea name=obs rows=3 placeholder="Acessibilidade, interesses, temas"></textarea></label><div class=vfoot><label class=chk><input type=checkbox name=lgpd> Li a política de privacidade e autorizo o uso desses dados para analisar e agendar a visita.</label><button type=button class="btn g" data-logact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Enviar solicitação</button></div></form></section>';
+    return '<section class="card vpub"><h2>Pedir uma visita</h2><p class=d>Mediação cultural · Sesc Piracicaba. Escolha uma data e um horário ainda disponíveis. Se o grupo vier no ônibus do Sesc, informe o endereço de embarque: o mapa e os horários de origem e destino aparecem para você conferir. A supervisão analisa o pedido e confirma a visita.</p><form id=vpub novalidate><label>Escola ou grupo<input name=escola required autocomplete=organization></label><label>Data<input name=data type=date required></label><label>Horário da visita no Sesc<select name=hora required><option value="">Escolha a data primeiro</option></select></label><p class=mut data-onibushint hidden>Mostrando só os horários que o ônibus consegue cumprir neste dia, já com o trajeto do endereço informado.</p><label>Nº de pessoas<input name=alunos type=number min=1 max=500></label><label>Tipo de instituição<select name=tipo>' + TIPOS.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') + '</select></label><label>Faixa etária / ano ou série<input name=serie></label><label>Responsável pelo grupo<input name=resp autocomplete=name></label><label>Telefone<input name=contato type=tel autocomplete=tel required></label><label>E-mail<input name=email type=email autocomplete=email required></label><label>Pessoas com deficiência (quantas e qual)<input name=pcd></label><label>Transporte<select name=transporte><option>Transporte próprio</option><option>Ônibus do Sesc</option></select></label><div class=medw data-tr data-ends hidden><label class=chk><input type=checkbox name=varios> Embarque em mais de um endereço, antes de ir ao Sesc</label><div data-endlist>' + rowEnd('') + '</div><p data-maiswrap hidden><button type=button class="btn g" data-logact=mais-end>Incluir outro endereço</button></p><p class=mut data-maiswrap hidden>A conta soma uma margem em cada trecho, para imprevisto.</p>' + mapHtml() + '</div><div class=medw data-tr hidden data-logres><b class=mlb>Horários do ônibus</b><div class=mut data-logmsg>Ao pedir o ônibus, informe o endereço. O embarque na origem e no destino aparecem aqui.</div></div><label>Observações da visita<textarea name=obs rows=3 placeholder="Acessibilidade, interesses, temas"></textarea></label><div class=vfoot><label class=chk><input type=checkbox name=lgpd> Li a política de privacidade e autorizo o uso desses dados para analisar e agendar a visita.</label><button type=button class="btn g" data-logact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Enviar solicitação</button></div></form></section>';
   }
   function bootPublico() {
     var hold = document.getElementById('visita-pub');
@@ -677,12 +677,24 @@
     if (!document.getElementById('vpub')) hold.innerHTML = publico();
     sync(document.getElementById('vpub'));
   }
+  function preencherSelPublico(f, horas, msgVazio) {
+    var sel = f.elements.hora;
+    var atual = sel.value;
+    if (!horas.length) {
+      sel.innerHTML = '<option value="">' + esc(msgVazio) + '</option>';
+      return;
+    }
+    sel.innerHTML = '<option value="">Selecione…</option>' + horas.map(function (hora) {
+      return '<option value="' + esc(hora) + '"' + (hora === atual ? ' selected' : '') + '>' + esc(hora) + '</option>';
+    }).join('');
+    if (atual && horas.indexOf(atual) >= 0) sel.value = atual;
+    else if (atual) sel.value = '';
+  }
   async function abrirDia(f) {
     if (!f || !f.elements || !f.elements.data || !f.elements.hora) return;
     var dia = f.elements.data.value;
     var sel = f.elements.hora;
-    var atual = sel.value;
-    if (!dia) { sel.innerHTML = '<option value="">Escolha a data primeiro</option>'; return; }
+    if (!dia) { sel.innerHTML = '<option value="">Escolha a data primeiro</option>'; f._livres = null; return; }
     var horas = listaDia(dia).map(function (h) { return { hora: h, ocupado: false }; });
     if (window.painelLogistica) {
       try {
@@ -690,19 +702,55 @@
         if (r && Array.isArray(r.horarios) && r.horarios.length) horas = r.horarios;
       } catch (e) {}
     }
-    var livres = horas.filter(function (h) {
+    f._livres = horas.filter(function (h) {
       return !(h && h.ocupado);
+    }).map(function (h) {
+      return typeof h === 'string' ? h : h.hora;
     });
-    if (!livres.length) {
-      sel.innerHTML = '<option value="">Não há horário disponível neste dia</option>';
+    f._fok = '';
+    preencherSelPublico(f, f._livres, 'Não há horário disponível neste dia');
+    filtrarOnibus(f, true);
+  }
+  // Com ônibus do Sesc e endereço preenchido, a lista de horários mostra só os
+  // horários que o ônibus consegue cumprir (ida, mediação e volta, encadeado com
+  // as outras visitas do dia). Sem endereço ou com transporte próprio, mostra
+  // todos os horários livres.
+  function filtrarOnibus(f, forcar) {
+    if (!f || f.id !== 'vpub' || !f.elements || !f.elements.hora) return;
+    clearTimeout(f._fot);
+    f._fot = setTimeout(function () { filtrarOnibusAgora(f); }, forcar ? 0 : 500);
+  }
+  async function filtrarOnibusAgora(f) {
+    var livres = f._livres;
+    if (!livres) return;
+    var hint = f.querySelector('[data-onibushint]');
+    var on = f.elements.transporte && f.elements.transporte.value === 'Ônibus do Sesc';
+    var ends = endsDe(f);
+    var dia = f.elements.data ? f.elements.data.value : '';
+    if (!on || !ends.length || !dia || !window.painelLogistica) {
+      preencherSelPublico(f, livres, 'Não há horário disponível neste dia');
+      if (hint) hint.hidden = true;
       return;
     }
-    sel.innerHTML = '<option value="">Selecione…</option>' + livres.map(function (h) {
-      var hora = typeof h === 'string' ? h : h.hora;
-      return '<option value="' + esc(hora) + '"' + (hora === atual ? ' selected' : '') + '>' + esc(hora) + '</option>';
-    }).join('');
-    if (atual && livres.some(function (h) { return (typeof h === 'string' ? h : h.hora) === atual; })) sel.value = atual;
-    else if (atual) sel.value = '';
+    var chave = dia + '|' + ends.join('|') + '|' + (f.elements.alunos ? f.elements.alunos.value : '');
+    if (f._fok === chave && f._fov) {
+      preencherSelPublico(f, f._fov, 'Sem horário de ônibus viável neste dia; tente outra data ou transporte próprio');
+      if (hint) hint.hidden = false;
+      return;
+    }
+    var sel = f.elements.hora;
+    var anterior = sel.innerHTML;
+    if (f._fok !== chave) sel.innerHTML = '<option value="">Calculando os horários que o ônibus consegue cumprir…</option>';
+    try {
+      var r = await window.painelLogistica({ acao: 'viaveis', data: dia, enderecos: ends, alunos: f.elements.alunos ? f.elements.alunos.value : '' });
+      if (!f.isConnected) return;
+      var v = (r && Array.isArray(r.viaveis)) ? r.viaveis.filter(function (h) { return livres.indexOf(h) >= 0; }) : livres;
+      f._fok = chave; f._fov = v;
+      preencherSelPublico(f, v, 'Sem horário de ônibus viável neste dia; tente outra data ou transporte próprio');
+      if (hint) hint.hidden = false;
+    } catch (e) {
+      sel.innerHTML = anterior;
+    }
   }
   function coletarPublico(f) {
     function val(n) { return f.elements[n] ? String(f.elements[n].value || '').trim() : ''; }
@@ -771,6 +819,7 @@
     if (f.id === 'logdia' && e.target.name === 'data') { desenhaDia(e.target.value); return; }
     if (e.target.name === 'data' && f.id === 'vpub') abrirDia(f);
     if (e.target.name === 'varios' || e.target.name === 'logmanual' || e.target.name === 'data' || e.target.name === 'transporte') sync(f);
+    if (f.id === 'vpub' && (e.target.name === 'transporte' || e.target.name === 'alunos')) filtrarOnibus(f);
     if (e.target.name === 'hora') sugerirFimProprio(f);
     if (['data', 'hora', 'transporte', 'alunos', 'varios'].indexOf(e.target.name) >= 0) prever(f);
     if (e.target.name === 'logmanual' && !e.target.checked) prever(f);
@@ -789,6 +838,7 @@
       clearTimeout(atualizarMapa._t);
       atualizarMapa._t = setTimeout(function () { atualizarMapa(f); }, 400);
       prever(f);
+      filtrarOnibus(f);
     }
   }
   async function onSubmit(e) {

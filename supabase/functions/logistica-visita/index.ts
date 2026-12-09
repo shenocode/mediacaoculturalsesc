@@ -880,7 +880,7 @@ Deno.serve(async (req) => {
     });
   }
 
-  if (acao !== "calcular" && acao !== "enviar") return json({ error: "Ação desconhecida." }, 400);
+  if (acao !== "calcular" && acao !== "enviar" && acao !== "viaveis") return json({ error: "Ação desconhecida." }, 400);
 
   const hora = texto(body.hora, 5);
   const transporte = body.transporte === "Ônibus do Sesc" ? "Ônibus do Sesc" : "Transporte próprio";
@@ -888,6 +888,29 @@ Deno.serve(async (req) => {
   const alunos = texto(body.alunos, 6);
   const ignoreId = texto(body.ignoreId, 40);
   if (!DIA.test(dia)) return json({ error: "Informe a data." }, 400);
+
+  // Lista só os horários livres que o ônibus consegue cumprir saindo do endereço
+  // informado (ida, mediação e volta, encadeado com as outras visitas do dia).
+  // A geocodificação e os trajetos ficam em cache na execução, então só o
+  // primeiro horário paga o cálculo; os demais são conferidos com os tempos já
+  // medidos. Se não der para calcular (sem chave, endereço não localizado),
+  // devolve todos os livres, como hoje.
+  if (acao === "viaveis") {
+    const listaV = horariosDia(cfg, dia);
+    const doDiaV = visitas.filter((v) => v.data === dia);
+    const livresV = listaV.filter((h) => !doDiaV.some((v) => ocupaHorario(v, h, cfg.durPadrao)));
+    if (!enderecos.length) return json({ viaveis: livresV, calculado: false });
+    const viaveis: string[] = [];
+    const inviaveis: Record<string, string> = {};
+    let calculado = true;
+    for (const h of livresV) {
+      const r = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, "Ônibus do Sesc", "");
+      if (r.ok) viaveis.push(h);
+      else if (r.pendente) { viaveis.push(h); calculado = false; }
+      else inviaveis[h] = r.motivo || "O ônibus não chega a tempo neste horário.";
+    }
+    return json({ viaveis, inviaveis, calculado });
+  }
   if (!horaOk(hora)) return json({ error: "Escolha um horário." }, 400);
 
   const foraDaLista = acao === "calcular" && body.horarioLivre === true
