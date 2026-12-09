@@ -106,7 +106,7 @@
   function acompDe(i) { return Array.isArray(i && i.acompanhantes) ? i.acompanhantes : []; }
   function pessoasDe(i) { return 1 + acompDe(i).length; }
   function lotado(s) { return !!(s && s.vagas > 0 && s.usadas >= s.vagas); }
-  function linkPublico() { return location.origin + location.pathname + '?inscricao=1'; }
+  function linkPublico() { return location.origin + '/inscricao'; }
 
   function textoPrivacidade() {
     return '<h3>Política de privacidade — LGPD</h3>' +
