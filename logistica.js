@@ -762,22 +762,101 @@
       lgpd: !!(f.elements.lgpd && f.elements.lgpd.checked)
     };
   }
-  function sucesso(r) {
+  var ULTIMO = null;
+  function linhasComp(ctx, texto, max) {
+    var out = [], cur = '';
+    String(texto || '').split(' ').forEach(function (w) {
+      var t = cur ? cur + ' ' + w : w;
+      if (ctx.measureText(t).width > max && cur) { out.push(cur); cur = w; }
+      else cur = t;
+    });
+    if (cur) out.push(cur);
+    return out.length ? out : [''];
+  }
+  function comprovanteVisita(r, d) {
+    r = r || {}; d = d || {};
+    var w = 900, pad = 56;
+    var c = document.createElement('canvas');
+    c.width = w;
+    var ctx = c.getContext('2d');
+    ctx.font = '700 28px Nunito, sans-serif';
+    var blocos = [];
+    blocos.push({ t: 'Letras & Filetes · Sesc Piracicaba', f: '400 40px Bevan, Georgia, serif', c: '#2d2e5f', gap: 18 });
+    blocos.push({ t: 'Solicitação de visita registrada', f: '800 30px Nunito, sans-serif', c: '#c4301b', gap: 26 });
+    blocos.push({ t: d.escola || '', f: '800 34px Nunito, sans-serif', c: '#23243f', gap: 12 });
+    blocos.push({ t: diaSemana(d.data) + ', ' + fdBr(d.data), f: '700 28px Nunito, sans-serif', c: '#23243f', gap: 8 });
+    blocos.push({ t: 'Visita às ' + (d.hora || '') + (r.fim ? ', até ' + r.fim : ''), f: '800 30px Nunito, sans-serif', c: '#23243f', gap: 14 });
+    blocos.push({ t: d.transporte || '', f: '700 26px Nunito, sans-serif', c: '#23243f', gap: 14 });
+    if (r.embOrigem || (r.embarques && r.embarques.length)) {
+      textoRes(r, d.hora || '').split('\n').forEach(function (ln) {
+        blocos.push({ t: ln, f: '700 25px Nunito, sans-serif', c: '#2d2e5f', gap: 10 });
+      });
+    } else if (r.pendente && d.transporte === 'Ônibus do Sesc') {
+      blocos.push({ t: 'Embarque do ônibus: a supervisão confirma.', f: '700 25px Nunito, sans-serif', c: '#2d2e5f', gap: 12 });
+    }
+    blocos.push({ t: 'A visita será confirmada pela supervisão da mediação cultural.', f: '800 24px Nunito, sans-serif', c: '#6b6c85', gap: 8 });
+    var y = 78;
+    blocos.forEach(function (b) {
+      ctx.font = b.f;
+      y += linhasComp(ctx, b.t, w - pad * 2).length * 40 + b.gap;
+    });
+    c.height = y + 36;
+    ctx.fillStyle = '#faf6ec';
+    ctx.fillRect(0, 0, w, c.height);
+    ctx.fillStyle = '#2d2e5f';
+    ctx.fillRect(0, 0, w, 18);
+    ctx.fillStyle = '#c4301b';
+    ctx.fillRect(0, 18, w, 8);
+    ctx.fillStyle = '#ebb819';
+    ctx.fillRect(0, 26, w, 6);
+    y = 78;
+    blocos.forEach(function (b) {
+      ctx.font = b.f;
+      ctx.fillStyle = b.c;
+      linhasComp(ctx, b.t, w - pad * 2).forEach(function (ln) { ctx.fillText(ln, pad, y); y += 40; });
+      y += b.gap;
+    });
+    return c;
+  }
+  async function salvarComprovanteVisita() {
+    if (!ULTIMO) return;
+    var canvas = comprovanteVisita(ULTIMO.r, ULTIMO.d);
+    var blob = await new Promise(function (ok) { canvas.toBlob(ok, 'image/png'); });
+    if (!blob) return avisar('Não foi possível gerar o comprovante.');
+    var file = new File([blob], 'comprovante-visita-letras-filetes.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Comprovante da solicitação de visita' }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2500);
+  }
+  function sucesso(r, d) {
     var hold = document.getElementById('visita-pub');
     if (!hold) return;
+    r = r || {}; d = d || {};
+    ULTIMO = { r: r, d: d };
+    var faixaTxt = r.fim ? 'das ' + (d.hora || '') + ' às ' + r.fim : 'às ' + (d.hora || '');
+    var resumo = '<div class=vconf><span class=vconf-l>Horário reservado</span><b class=vconf-t>' + esc(diaSemana(d.data) + ', ' + fdBr(d.data)) + '</b><b class=vconf-t>' + esc(faixaTxt) + '</b><span class=vconf-s>' + esc(d.escola || '') + (d.transporte ? ' · ' + esc(d.transporte) : '') + '</span></div>';
+    var mail = r.emailEnviado && d.email ? '<p>Enviamos um aviso para ' + esc(d.email) + '.</p>' : '';
     var extra = '';
-    if (r && (r.embOrigem || (r.embarques && r.embarques.length))) {
-      extra = '<div class=medw><b class=mlb>Horários previstos do ônibus</b><div class=mut style="white-space:pre-wrap">' + esc(textoRes(r, r.hora || '')) + '</div></div>';
-    } else if (r && r.pendente) {
+    if (r.embOrigem || (r.embarques && r.embarques.length)) {
+      extra = '<div class=medw><b class=mlb>Horários previstos do ônibus</b><div class=mut style="white-space:pre-wrap">' + esc(textoRes(r, r.hora || d.hora || '')) + '</div></div>';
+    } else if (r.pendente && d.transporte === 'Ônibus do Sesc') {
       extra = '<p>A supervisão ainda vai confirmar o horário de embarque.</p>';
     }
-    var aviso = r && r.emailAviso ? String(r.emailAviso) : '';
-    var corte = aviso.indexOf('O e-mail de aviso não saiu');
-    if (corte >= 0) aviso = aviso.slice(0, corte).replace(/\s+$/, '');
-    var mail = aviso
-      ? '<p>' + esc(aviso) + '</p>'
-      : '<p>Sua solicitação reservou o horário e será analisada. Em breve você recebe informações se está confirmada.</p>';
-    hold.innerHTML = '<section class="card vpub"><h2>Solicitação enviada</h2><p>A supervisão da mediação cultural analisa o pedido. Em breve você recebe informações se a visita está confirmada. Quando confirmada, a supervisão entra em contato.</p>' + mail + extra + '<p><button type=button class=btn data-logact=outra>Enviar outra solicitação</button></p></section>';
+    var img = '';
+    try { img = comprovanteVisita(r, d).toDataURL('image/png'); } catch (e) {}
+    var comp = img
+      ? '<img class=logcomp src="' + img + '" alt="Comprovante da solicitação de visita">' +
+        '<p><button type=button class="btn vcomp" data-logact=salvar-comprovante>Baixar comprovante</button></p>' +
+        '<p class=mut>No celular, o botão abre a opção de salvar a imagem na galeria. No computador, o arquivo vai para a pasta de downloads. A imagem acima também pode ser salva com um toque longo.</p>'
+      : '';
+    hold.innerHTML = '<section class="card vpub"><h2>Solicitação enviada</h2>' + resumo + '<p>O horário ficou reservado. A supervisão da mediação cultural analisa o pedido e entra em contato quando a visita for confirmada.</p>' + mail + comp + extra + '<p><button type=button class="btn g" data-logact=outra>Enviar outra solicitação</button></p></section>';
   }
   async function enviarPublico(f) {
     var d = coletarPublico(f);
@@ -793,7 +872,10 @@
     try {
       var r = await window.painelLogistica(Object.assign({ acao: 'enviar' }, d));
       r.hora = d.hora;
-      sucesso(r);
+      // A função devolve os horários calculados sem a marca de cálculo ok; o envio
+      // só é aceito quando o trajeto coube (ou ficou pendente), então marcamos aqui.
+      r.ok = !r.pendente;
+      sucesso(r, d);
     } catch (e) {
       if (e && e.status === 409) {
         avisar(e.message);
@@ -804,7 +886,7 @@
       if (rede && window.painelSolicitarVisita) {
         try {
           await window.painelSolicitarVisita(Object.assign({}, d, { logisticaMotivo: 'A supervisão confirma o horário de embarque.' }));
-          sucesso({ pendente: true });
+          sucesso({ pendente: true }, d);
           return;
         } catch (e2) {}
       }
@@ -975,6 +1057,7 @@
       if (lgpd) lgpd.hidden = true;
       return;
     }
+    if (act === 'salvar-comprovante') { e.preventDefault(); salvarComprovanteVisita(); return; }
     if (act === 'outra') { var hold = document.getElementById('visita-pub'); if (hold) { hold.innerHTML = publico(); sync(hold.querySelector('#vpub')); } }
   }
 
@@ -990,7 +1073,7 @@
   if (!document.getElementById('log-css')) {
     var s = document.createElement('style');
     s.id = 'log-css';
-    s.textContent = '#logcal .calbar a.btn{text-decoration:none;color:#fff}.medw input[type=time][readonly]{background:#f4f1e8}.vpub{max-width:760px;margin:0 auto}#vpub .vfoot{grid-column:1/-1;display:grid;grid-template-columns:auto auto;grid-template-areas:"consent consent" "privacy submit";justify-content:space-between;align-items:center;gap:12px 16px;margin-top:2px;padding-top:12px;border-top:1.5px solid #ead9a4}#vpub .vfoot .chk{grid-area:consent;align-items:flex-start;gap:10px;margin:0;font-size:14.5px;font-weight:700;line-height:1.4}#vpub .vfoot .chk input{width:18px;height:18px;min-width:18px;margin:2px 0 0;padding:0;flex:none;accent-color:#2d2e5f}#vpub .vfoot .btn{align-self:center;width:auto;margin:0;white-space:nowrap}#vpub .vfoot [data-logact=privacidade]{grid-area:privacy;justify-self:start}#vpub .vfoot [type=submit]{grid-area:submit;justify-self:end}@media(max-width:700px){#vpub .vfoot{grid-template-columns:1fr;grid-template-areas:"consent" "privacy" "submit"}#vpub .vfoot .btn{width:100%;white-space:normal;justify-self:stretch}}.vpub h2{font-family:Bevan,Georgia,serif;font-weight:400;color:#2d2e5f;font-size:1.6rem}[data-logmsg]{white-space:pre-wrap}.endrow{display:flex;gap:8px;align-items:end}.endrow label{flex:1}.endrow .btn{flex:none}.logmap{margin-top:8px;border:1.5px solid #d4d4e0;border-radius:10px;overflow:hidden;background:#eef0f6}.logmap iframe{display:block;width:100%;height:220px;border:0}#logvisitas .it{align-items:end}#logcal .cg{min-width:0}#logcal .logchip{display:block;width:100%;margin-top:2px;padding:1px 4px;border-radius:4px;font:700 11px Nunito,sans-serif;line-height:1.2;text-align:left;white-space:normal;cursor:pointer}#logcal .logsol{background:#fff;color:#8a5a00;border:1.5px dashed #c48a12}#logcal .logfeito{background:#f6e4e4;color:#7a3030;border:1.5px solid #e4c4c4}#logcal .logchip.logbus{background:#d7f3ea;color:#0c6b5a;border:1.5px solid #9ed9c8;display:flex;flex-direction:column;align-items:flex-start;gap:1px;white-space:normal;text-align:left}#logcal .logchip.logbus.logsol{border-style:dashed}#logcal .logchip b{font-size:9px;letter-spacing:.02em;text-transform:uppercase}#logcal .logscroll{overflow:auto;max-width:100%;max-height:min(78vh,calc(100dvh - 7rem));overscroll-behavior:contain}#logcal .loggrade{border-collapse:separate;border-spacing:0;border-left:1px solid #ead9a4;min-width:1100px;font-size:12.5px}#logcal .loggrade th{position:sticky;top:0;z-index:3;background:#2d2e5f;color:#fff;font-weight:700;text-align:left;padding:6px 8px;white-space:nowrap;box-shadow:0 1px 0 #2d2e5f}#logcal .loggrade th:first-child{box-shadow:-1px 0 0 #2d2e5f,0 1px 0 #2d2e5f}#logcal .loggrade td{border-right:1px solid #ead9a4;border-bottom:1px solid #ead9a4;padding:6px 8px;vertical-align:top;background:#fff}#logcal .loggrade tbody tr:first-child td{border-top:1px solid #ead9a4}#logcal .loggrade td.mes{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:800;text-align:center;background:#f6e4e4;letter-spacing:.04em}#logcal .loggrade tr.bus td{background:#e5f6f0}#logcal .loggrade td.qtd{text-align:center;font-weight:800}#logcal .loglink{background:none;border:0;padding:0;color:#2d2e5f;font-weight:800;text-decoration:underline;cursor:pointer;font:inherit;text-align:left}#logcal .bustit{display:block;font-size:10px;font-weight:800;color:#0c6b5a;margin-top:2px}#logcal .loggrade tr.bus td.mes{background:#f6e4e4;color:#2d2e5f}html.sovis nav,html.sovis #wa,html.sovis #authbtn,html.sovis .vsel{display:none!important}html.sovis [data-hhome]{cursor:default}#logdev>summary{display:block;cursor:pointer;background:#2d2e5f;color:#fff;border-radius:10px;padding:10px 14px;list-style:none;font-weight:800}#logdev>summary::-webkit-details-marker{display:none}#logdev>summary::before{content:"▸ "}#logdev[open]>summary::before{content:"▾ "}#logdev[open]>summary{margin-bottom:12px}#logdev:not([open])>:not(summary){display:none}#logmail{grid-template-columns:1fr}#logmail .btn{justify-self:start;width:auto}h2.logsec{margin:8px 2px 12px;font-size:1.55rem;line-height:1.2}';
+    s.textContent = '#logcal .calbar a.btn{text-decoration:none;color:#fff}.medw input[type=time][readonly]{background:#f4f1e8}.vpub{max-width:760px;margin:0 auto}#vpub .vfoot{grid-column:1/-1;display:grid;grid-template-columns:auto auto;grid-template-areas:"consent consent" "privacy submit";justify-content:space-between;align-items:center;gap:12px 16px;margin-top:2px;padding-top:12px;border-top:1.5px solid #ead9a4}#vpub .vfoot .chk{grid-area:consent;align-items:flex-start;gap:10px;margin:0;font-size:14.5px;font-weight:700;line-height:1.4}#vpub .vfoot .chk input{width:18px;height:18px;min-width:18px;margin:2px 0 0;padding:0;flex:none;accent-color:#2d2e5f}#vpub .vfoot .btn{align-self:center;width:auto;margin:0;white-space:nowrap}#vpub .vfoot [data-logact=privacidade]{grid-area:privacy;justify-self:start}#vpub .vfoot [type=submit]{grid-area:submit;justify-self:end}@media(max-width:700px){#vpub .vfoot{grid-template-columns:1fr;grid-template-areas:"consent" "privacy" "submit"}#vpub .vfoot .btn{width:100%;white-space:normal;justify-self:stretch}}.vpub h2{font-family:Bevan,Georgia,serif;font-weight:400;color:#2d2e5f;font-size:1.6rem}[data-logmsg]{white-space:pre-wrap}.endrow{display:flex;gap:8px;align-items:end}.endrow label{flex:1}.endrow .btn{flex:none}.logmap{margin-top:8px;border:1.5px solid #d4d4e0;border-radius:10px;overflow:hidden;background:#eef0f6}.logmap iframe{display:block;width:100%;height:220px;border:0}#logvisitas .it{align-items:end}#logcal .cg{min-width:0}#logcal .logchip{display:block;width:100%;margin-top:2px;padding:1px 4px;border-radius:4px;font:700 11px Nunito,sans-serif;line-height:1.2;text-align:left;white-space:normal;cursor:pointer}#logcal .logsol{background:#fff;color:#8a5a00;border:1.5px dashed #c48a12}#logcal .logfeito{background:#f6e4e4;color:#7a3030;border:1.5px solid #e4c4c4}#logcal .logchip.logbus{background:#d7f3ea;color:#0c6b5a;border:1.5px solid #9ed9c8;display:flex;flex-direction:column;align-items:flex-start;gap:1px;white-space:normal;text-align:left}#logcal .logchip.logbus.logsol{border-style:dashed}#logcal .logchip b{font-size:9px;letter-spacing:.02em;text-transform:uppercase}#logcal .logscroll{overflow:auto;max-width:100%;max-height:min(78vh,calc(100dvh - 7rem));overscroll-behavior:contain}#logcal .loggrade{border-collapse:separate;border-spacing:0;border-left:1px solid #ead9a4;min-width:1100px;font-size:12.5px}#logcal .loggrade th{position:sticky;top:0;z-index:3;background:#2d2e5f;color:#fff;font-weight:700;text-align:left;padding:6px 8px;white-space:nowrap;box-shadow:0 1px 0 #2d2e5f}#logcal .loggrade th:first-child{box-shadow:-1px 0 0 #2d2e5f,0 1px 0 #2d2e5f}#logcal .loggrade td{border-right:1px solid #ead9a4;border-bottom:1px solid #ead9a4;padding:6px 8px;vertical-align:top;background:#fff}#logcal .loggrade tbody tr:first-child td{border-top:1px solid #ead9a4}#logcal .loggrade td.mes{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:800;text-align:center;background:#f6e4e4;letter-spacing:.04em}#logcal .loggrade tr.bus td{background:#e5f6f0}#logcal .loggrade td.qtd{text-align:center;font-weight:800}#logcal .loglink{background:none;border:0;padding:0;color:#2d2e5f;font-weight:800;text-decoration:underline;cursor:pointer;font:inherit;text-align:left}#logcal .bustit{display:block;font-size:10px;font-weight:800;color:#0c6b5a;margin-top:2px}#logcal .loggrade tr.bus td.mes{background:#f6e4e4;color:#2d2e5f}html.sovis nav,html.sovis #wa,html.sovis #authbtn,html.sovis .vsel{display:none!important}html.sovis [data-hhome]{cursor:default}#logdev>summary{display:block;cursor:pointer;background:#2d2e5f;color:#fff;border-radius:10px;padding:10px 14px;list-style:none;font-weight:800}#logdev>summary::-webkit-details-marker{display:none}#logdev>summary::before{content:"▸ "}#logdev[open]>summary::before{content:"▾ "}#logdev[open]>summary{margin-bottom:12px}#logdev:not([open])>:not(summary){display:none}#logmail{grid-template-columns:1fr}#logmail .btn{justify-self:start;width:auto}h2.logsec{margin:8px 2px 12px;font-size:1.55rem;line-height:1.2}.vconf{display:block;border:2.5px solid #2d2e5f;border-left:10px solid #ebb819;border-radius:12px;background:#fff;padding:12px 16px;margin:12px 0}.vconf-l{display:block;font:800 12px Nunito,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#c4301b;margin-bottom:4px}.vconf-t{display:block;font:800 1.35rem Nunito,sans-serif;color:#2d2e5f;line-height:1.25}.vconf-s{display:block;font:700 .95rem Nunito,sans-serif;color:#4a4b63;margin-top:4px}.logcomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.btn.vcomp{width:100%;font-size:1.1rem;padding:14px 18px}';
     document.head.appendChild(s);
   }
 
