@@ -23,7 +23,7 @@ const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 type Ponto = { lat: number; lng: number; endereco: string };
 type Embarque = { endereco: string; hora: string };
-type Cfg = {
+export type Cfg = {
   enderecoSesc: string;
   horarios: string[];
   durPadrao: number;
@@ -32,8 +32,9 @@ type Cfg = {
   lotacao: number;
   grades: Record<string, string[]>;
 };
-type Visita = {
+export type Visita = {
   id: string;
+  escola: string;
   data: string;
   hora: string;
   fim: string;
@@ -46,7 +47,13 @@ type Visita = {
   busLivreHora: string;
   busLivreEndereco: string;
   logisticaPendente: boolean;
+  estendida: boolean;
+  voltaLimite: string;
+  voltaMin: number;
 };
+
+/** Janela em que o ônibus está comprometido: ida (origem -> Sesc) ou volta (Sesc -> origem). */
+export type Janela = { ini: number; fim: number; de: string; para: string; rotulo: string; vid: string };
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -88,7 +95,7 @@ function toHH(mins: number) {
   return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 }
 
-function cfgDe(raw: Record<string, unknown> | null): Cfg {
+export function cfgDe(raw: Record<string, unknown> | null): Cfg {
   const lista = Array.isArray(raw?.horarios) ? raw!.horarios.map((h) => String(h || "").trim()).filter(horaOk) : [];
   const grades: Record<string, string[]> = {};
   const g = raw?.grades;
@@ -348,6 +355,7 @@ function visitaDe(id: string, d: Record<string, unknown>): Visita | null {
     : [];
   return {
     id,
+    escola: texto(d.escola, 160),
     data,
     hora,
     fim: normHora(d.fim) || texto(d.fim, 5),
@@ -360,6 +368,9 @@ function visitaDe(id: string, d: Record<string, unknown>): Visita | null {
     busLivreHora: normHora(d.busLivreHora) || texto(d.busLivreHora, 5),
     busLivreEndereco: texto(d.busLivreEndereco, 180),
     logisticaPendente: d.logisticaPendente === true,
+    estendida: d.estendida === true,
+    voltaLimite: normHora(d.voltaLimite) || "",
+    voltaMin: clamp(d.voltaMin, 0, 600, 0),
   };
 }
 
@@ -382,6 +393,36 @@ function ocupaHorario(v: Visita, hora: string, durPadrao: number) {
 
 function onibus(v: Visita) {
   return ocupa(v) && v.transporte === "Ônibus do Sesc" && !v.logisticaPendente;
+}
+
+/** Janelas em que o ônibus fica comprometido com uma visita gravada: a ida
+ * (primeiro embarque até a chegada ao Sesc) e a volta (saída do Sesc até a
+ * origem). Em visita estendida, a volta acontece muito depois do fim da
+ * mediação; entre uma coisa e outra o ônibus está livre no Sesc. */
+export function janelasDe(v: Visita, cfg: Cfg): Janela[] {
+  const out: Janela[] = [];
+  const H = toMin(v.hora);
+  const ori = v.enderecos[0] || v.busLivreEndereco || "";
+  const emb0 = v.embarques[0];
+  const iniIda = toMin(emb0?.hora || "") ?? toMin(v.embOrigem);
+  if (iniIda != null && H != null && iniIda <= H) {
+    out.push({ ini: iniIda, fim: H, de: emb0?.endereco || ori, para: cfg.enderecoSesc, rotulo: "ida", vid: v.id });
+  }
+  const s = toMin(v.embSesc);
+  if (s != null) {
+    let vmin = v.voltaMin || 0;
+    if (!vmin) {
+      const bl = toMin(v.busLivreHora);
+      if (bl != null && bl > s) vmin = bl - s;
+    }
+    if (!vmin) vmin = cfg.durPadrao;
+    out.push({ ini: s, fim: s + vmin, de: cfg.enderecoSesc, para: ori, rotulo: "volta", vid: v.id });
+  }
+  if (!out.length && H != null) {
+    const bl = toMin(v.busLivreHora) ?? toMin(v.fim) ?? (H + cfg.durPadrao);
+    out.push({ ini: H, fim: Math.max(bl, H), de: ori, para: ori, rotulo: "trajeto", vid: v.id });
+  }
+  return out;
 }
 
 const geoCache = new Map<string, Ponto | null>();
@@ -546,7 +587,7 @@ async function somar(key: string, pontos: Ponto[], margem: number, fonte: Fonte)
   return { total, estimado };
 }
 
-type Resultado = {
+export type Resultado = {
   ok: boolean;
   pendente: boolean;
   motivo: string;
@@ -559,6 +600,10 @@ type Resultado = {
   busLivreEndereco: string;
   estimativa: boolean;
   encurtada: boolean;
+  voltaMin: number;
+  extensaoPendente: boolean;
+  extensaoMotivo: string;
+  extensaoMax: string;
 };
 
 function vazio(parcial: Partial<Resultado>): Resultado {
@@ -575,11 +620,15 @@ function vazio(parcial: Partial<Resultado>): Resultado {
     busLivreEndereco: "",
     estimativa: false,
     encurtada: false,
+    voltaMin: 0,
+    extensaoPendente: false,
+    extensaoMotivo: "",
+    extensaoMax: "",
     ...parcial,
   };
 }
 
-async function calcularUm(
+export async function calcularUm(
   key: string,
   cfg: Cfg,
   visitas: Visita[],
@@ -590,6 +639,7 @@ async function calcularUm(
   transporte: string,
   ignoreId: string,
   foraDaLista = false,
+  op: { estendida?: boolean; voltaLimite?: string; saidaSesc?: string } = {},
 ): Promise<Resultado> {
   const H = toMin(hora);
   if (H == null) return vazio({ motivo: "Escolha um horário da lista." });
@@ -675,38 +725,139 @@ async function calcularUm(
   const volta = voltaR.total;
   if (voltaR.estimado) estimativa = true;
 
-  const next = doDia.find((v) => v.hora > hora) || null;
+  const estendida = op.estendida === true;
+  const voltaLimite = horaOk(op.voltaLimite || "") ? String(op.voltaLimite) : "";
+  const saidaPedida = horaOk(op.saidaSesc || "") ? String(op.saidaSesc) : "";
+
+  // Verdade se a folga entre duas janelas não cobre o tempo de rua + margem.
+  async function faltaRua(de: string, para: string, folga: number): Promise<boolean> {
+    if (de === para || !de || !para) return folga < cfg.margem;
+    const pa = await geocode(key, de, sesc);
+    const pb = await geocode(key, para, sesc);
+    if (!pa || !pb) return folga < cfg.margem;
+    const t = await minutos(key, pa, pb, fonte);
+    if (t.estimado) estimativa = true;
+    return folga < t.min + cfg.margem;
+  }
+  // Verdade se duas janelas do ônibus se cruzam (sem tempo de rua entre elas).
+  async function cruza(a: Janela, b: Janela): Promise<boolean> {
+    if (a.fim <= b.ini) return await faltaRua(a.para, b.de, b.ini - a.fim);
+    if (b.fim <= a.ini) return await faltaRua(b.para, a.de, a.ini - b.fim);
+    return true;
+  }
+
   const cheio = H + cfg.durPadrao;
   let retorno = cheio;
   let encurtada = false;
-  if (next) {
-    const destHora = next.embarques[0]?.hora || (horaOk(next.embOrigem) ? next.embOrigem : next.hora);
-    const destMin = toMin(destHora);
-    const destEnd = next.embarques[0]?.endereco || next.enderecos[0] || (destHora === next.hora ? cfg.enderecoSesc : "");
-    const dest = destEnd ? await geocode(key, destEnd, sesc) : sesc;
-    const extra = await minutos(key, stops[0], dest || sesc, fonte);
-    if (extra.estimado) estimativa = true;
-    if (destMin != null) {
-      const limite = destMin - volta - extra.min - cfg.margem;
-      if (limite < cheio) {
-        retorno = limite;
-        encurtada = true;
+  if (!estendida) {
+    const next = doDia.find((v) => v.hora > hora) || null;
+    if (next) {
+      const destHora = next.embarques[0]?.hora || (horaOk(next.embOrigem) ? next.embOrigem : next.hora);
+      const destMin = toMin(destHora);
+      const destEnd = next.embarques[0]?.endereco || next.enderecos[0] || (destHora === next.hora ? cfg.enderecoSesc : "");
+      const dest = destEnd ? await geocode(key, destEnd, sesc) : sesc;
+      const extra = await minutos(key, stops[0], dest || sesc, fonte);
+      if (extra.estimado) estimativa = true;
+      if (destMin != null) {
+        const limite = destMin - volta - extra.min - cfg.margem;
+        if (limite < cheio) {
+          retorno = limite;
+          encurtada = true;
+        }
       }
     }
   }
-  const duracao = retorno - H;
-  const embSesc = toHH(retorno);
-  const busLivreHora = toHH(retorno + volta);
+
+  // Na visita estendida a mediação não encurta: o grupo fica no Sesc para
+  // outras atividades e a volta sai na hora que a supervisão definir
+  // (saidaSesc). Sem saída definida, calcula com a saída logo após a mediação
+  // e marca a extensão como pendente de confirmação.
+  const fimMed = estendida ? cheio : retorno;
+  let saida = retorno;
+  let extensaoPendente = false;
+  let extensaoMotivo = "";
+  let extensaoMax = "";
+  if (estendida) {
+    saida = saidaPedida ? (toMin(saidaPedida) as number) : fimMed;
+    if (saida < fimMed) {
+      return vazio({
+        motivo: "A saída do Sesc para a volta precisa ser a partir do fim da mediação (" + toHH(fimMed) + ").",
+        embarques,
+        embOrigem: embarques[0].hora,
+        estimativa,
+      });
+    }
+    extensaoPendente = !saidaPedida;
+    extensaoMotivo = saidaPedida ? "" : "A supervisão define a saída do Sesc para a volta.";
+    if (voltaLimite) {
+      const lim = toMin(voltaLimite);
+      if (lim != null) {
+        extensaoMax = toHH(lim - volta);
+        if (saida + volta > lim) {
+          return vazio({
+            motivo: "Saindo do Sesc às " + toHH(saida) + ", o ônibus chega à origem por volta das " + toHH(saida + volta) + ", depois do limite das " + voltaLimite + ".",
+            embarques,
+            embOrigem: embarques[0].hora,
+            estimativa,
+            extensaoMax,
+          });
+        }
+        if (extensaoMax && (toMin(extensaoMax) as number) < fimMed) {
+          extensaoPendente = true;
+          extensaoMotivo = "Com o limite das " + voltaLimite + ", a volta não cabe depois da mediação completa. A supervisão avalia o caso.";
+        }
+      }
+    }
+  }
+
+  const duracao = fimMed - H;
+  const embSesc = toHH(saida);
+  const fimVisita = estendida ? toHH(fimMed) : embSesc;
+
+  // Confere as janelas do ônibus (ida e volta desta visita) contra as de todas
+  // as outras visitas de ônibus do dia, incluindo as voltas tardias de visitas
+  // estendidas, já com o tempo de rua entre um compromisso e outro.
+  const minhas: Janela[] = [
+    { ini: primeiro, fim: H, de: stops[0].endereco, para: cfg.enderecoSesc, rotulo: "ida", vid: ignoreId || "" },
+    { ini: saida, fim: saida + volta, de: cfg.enderecoSesc, para: stops[0].endereco, rotulo: "volta", vid: ignoreId || "" },
+  ];
+  let cruz: { v: Visita; rotulo: string } | null = null;
+  for (const v of doDia) {
+    for (const j of janelasDe(v, cfg)) {
+      for (const m of minhas) {
+        if (await cruza(m, j)) cruz = { v, rotulo: j.rotulo };
+        if (cruz) break;
+      }
+      if (cruz) break;
+    }
+    if (cruz) break;
+  }
+  if (cruz) {
+    const msg = "Nesse intervalo o ônibus está na " + cruz.rotulo + " da visita das " + cruz.v.hora + (cruz.v.escola ? " (" + cruz.v.escola + ")" : "") + ".";
+    if (estendida && !saidaPedida) {
+      extensaoPendente = true;
+      extensaoMotivo = msg + " A supervisão define a saída do Sesc.";
+    } else {
+      return vazio({ motivo: msg, embarques, embOrigem: embarques[0].hora, estimativa });
+    }
+  }
+
+  const busLivreHora = estendida ? toHH(H) : toHH(saida + volta);
+  const busLivreEndereco = estendida ? cfg.enderecoSesc : stops[0].endereco;
   const base = {
     embarques,
     embOrigem: embarques[0].hora,
     embSesc,
-    fim: embSesc,
+    fim: fimVisita,
     duracao: duracao > 0 ? duracao : 0,
     busLivreHora,
-    busLivreEndereco: stops[0].endereco,
+    busLivreEndereco,
     estimativa,
     encurtada,
+    voltaMin: volta,
+    extensaoPendente,
+    extensaoMotivo,
+    extensaoMax,
   };
   if (duracao < cfg.durMin || !embSesc || !busLivreHora) {
     const curto = duracao < cfg.durMin
@@ -738,7 +889,9 @@ async function horarioLivreSupervisao(
   return papel === "supervisao" || papel === "equipe";
 }
 
-Deno.serve(async (req) => {
+// LOGISTICA_SEM_SERVIDOR=1 desliga o servidor: só para os testes locais
+// importarem o cálculo sem abrir porta.
+if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Envie os dados da visita." }, 405);
 
@@ -888,6 +1041,11 @@ Deno.serve(async (req) => {
   const enderecos = Array.isArray(body.enderecos) ? body.enderecos.map((x) => texto(x, 180)).filter(Boolean).slice(0, 4) : [];
   const alunos = texto(body.alunos, 6);
   const ignoreId = texto(body.ignoreId, 40);
+  const opExt = {
+    estendida: body.estendida === true || body.estendida === "true" || body.estendida === "1" || body.estendida === "sim" || body.estendida === "on",
+    voltaLimite: normHora(body.voltaLimite) || texto(body.voltaLimite, 5),
+    saidaSesc: normHora(body.saidaSesc) || "",
+  };
   if (!DIA.test(dia)) return json({ error: "Informe a data." }, 400);
 
   // Lista só os horários livres que o ônibus consegue cumprir saindo do endereço
@@ -905,7 +1063,7 @@ Deno.serve(async (req) => {
     const inviaveis: Record<string, string> = {};
     let calculado = true;
     for (const h of livresV) {
-      const r = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, "Ônibus do Sesc", "");
+      const r = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, "Ônibus do Sesc", "", false, opExt);
       if (r.ok) viaveis.push(h);
       else if (r.pendente) { viaveis.push(h); calculado = false; }
       else inviaveis[h] = r.motivo || "O ônibus não chega a tempo neste horário.";
@@ -917,7 +1075,7 @@ Deno.serve(async (req) => {
   const foraDaLista = acao === "calcular" && body.horarioLivre === true
     ? await horarioLivreSupervisao(admin, req)
     : false;
-  const resultado = await calcularUm(key, cfg, visitas, dia, hora, enderecos, alunos, transporte, ignoreId, foraDaLista);
+  const resultado = await calcularUm(key, cfg, visitas, dia, hora, enderecos, alunos, transporte, ignoreId, foraDaLista, opExt);
   const alternativas: string[] = [];
   if (transporte === "Ônibus do Sesc" && !resultado.ok && !resultado.pendente) {
     for (const h of horariosDia(cfg, dia)) {
@@ -952,6 +1110,7 @@ Deno.serve(async (req) => {
     serie: texto(body.serie, 80),
     resp: texto(body.resp, 120),
     contato: texto(body.contato, 40),
+    contatoTipo: texto(body.contatoTipo, 40),
     email,
     pcd: texto(body.pcd, 200),
     transporte,
@@ -969,6 +1128,12 @@ Deno.serve(async (req) => {
     logisticaPendente: resultado.pendente,
     logisticaManual: false,
     logisticaMotivo: resultado.pendente ? resultado.motivo : "",
+    estendida: opExt.estendida,
+    voltaLimite: opExt.estendida ? opExt.voltaLimite : "",
+    voltaMin: resultado.voltaMin,
+    extensaoPendente: opExt.estendida ? resultado.extensaoPendente : false,
+    extensaoMotivo: opExt.estendida ? resultado.extensaoMotivo : "",
+    extensaoMax: opExt.estendida ? resultado.extensaoMax : "",
   };
   const { error } = await admin.from("docs").insert({ path: "agendamentos", id, data: ficha });
   if (error) return json({ error: "Não foi possível enviar a solicitação. Tente de novo." }, 500);
@@ -1027,6 +1192,10 @@ Deno.serve(async (req) => {
     duracao: resultado.duracao,
     estimativa: resultado.estimativa,
     encurtada: resultado.encurtada,
+    voltaMin: resultado.voltaMin,
+    extensaoPendente: resultado.extensaoPendente,
+    extensaoMotivo: resultado.extensaoMotivo,
+    extensaoMax: resultado.extensaoMax,
     emailEnviado,
     emailAviso,
   });
