@@ -1,0 +1,4 @@
+{
+  "nodeModulesDir": "auto",
+  "exclude": ["node_modules", "cartaz", "grupos"]
+}

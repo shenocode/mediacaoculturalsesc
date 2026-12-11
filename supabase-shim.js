@@ -497,6 +497,10 @@
     var r = await ok(sb.rpc('aviso_visita'));
     return r.data || { email: '', de: '' };
   };
+  window.painelSalvarAcomp = async function (id, nome, telefone) {
+    await ready;
+    await ok(sb.rpc('salvar_acomp_agendamento', { p_id: id, p_nome: nome, p_fone: telefone }));
+  };
   window.painelLogistica = async function (body) {
     await ready;
     var session = (await sb.auth.getSession()).data.session;
