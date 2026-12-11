@@ -250,8 +250,9 @@
     var on = f.elements.transporte && f.elements.transporte.value === 'Ônibus do Sesc';
     var varios = f.elements.varios && f.elements.varios.checked;
     f.querySelectorAll('[data-maiswrap]').forEach(function (el) { el.hidden = !on || !varios; });
-    var manual = f.elements.logmanual && f.elements.logmanual.checked && on;
     var est = !!(f.elements.estendida && f.elements.estendida.checked);
+    var manual = f.elements.logmanual && f.elements.logmanual.checked && on && !est;
+    if (f.elements.logmanual) { f.elements.logmanual.disabled = est; if (est) f.elements.logmanual.checked = false; }
     ['fim', 'embOrigem', 'embSesc'].forEach(function (nome) {
       var el = f.elements[nome];
       if (!el) return;
@@ -456,7 +457,7 @@
       return '';
     }
     if (!ends.length) return 'No ônibus do Sesc, informe o endereço de embarque';
-    var manual = !!(f.elements.logmanual && f.elements.logmanual.checked);
+    var manual = !est && !!(f.elements.logmanual && f.elements.logmanual.checked);
     if (manual) {
       d.logisticaManual = true;
       d.embOrigem = f.elements.embOrigem ? f.elements.embOrigem.value : '';
@@ -499,11 +500,13 @@
         String(antes.alunos || '') === String(d.alunos || '') &&
         JSON.stringify((antes.enderecos || []).map(function (x) { return String(x).trim(); }).filter(Boolean)) === JSON.stringify(ends) &&
         !!antes.estendida === est &&
+        !(est && d.status === 'Confirmado' && (antes.extensaoPendente || !antes.embSesc)) &&
         (!est || (String(antes.embSesc || '') === String(f.elements.embSesc ? f.elements.embSesc.value : '') &&
           String(antes.voltaLimite || '') === d.voltaLimite)) &&
         (antes.embOrigem || antes.logisticaPendente)) {
       return manterLogistica();
     }
+    if (!window.painelLogistica && est) return 'Não foi possível conferir os horários da permanência estendida.';
     if (!window.painelLogistica) return horarioLivre() ? semBloqueio(d, 'Trajeto não calculado.') : 'Não consegui calcular o trajeto agora.';
     var r;
     try {
@@ -514,12 +517,21 @@
         saidaSesc: est && f.elements.embSesc ? String(f.elements.embSesc.value || '') : ''
       });
     } catch (e) {
+      if (est) return 'Não foi possível conferir os horários da permanência estendida.';
       if (mesmaVisita) return manterLogistica();
       return horarioLivre() ? semBloqueio(d, 'Trajeto não calculado.') : 'Não consegui calcular o trajeto. Tente de novo ou ajuste os horários à mão.';
     }
     pintar(f, r, d.hora);
+    if (est && (r.voltaMin == null || (f.elements.embSesc.value && (!r.ok || r.pendente)))) return r.motivo || 'Não foi possível confirmar essa saída do Sesc.';
+    if (est && !r.ok && !r.pendente) return r.motivo || 'O ônibus não chega a tempo neste horário.';
+    if (est && d.status === 'Confirmado' && (r.pendente || r.extensaoPendente)) return 'Defina a saída do Sesc antes de confirmar a visita estendida.';
     var reserva = OCUPA[d.status || 'Agendado'];
     if (r.pendente) {
+      if (est) {
+        d.fim = maisMin(d.hora, cfgAtual().durPadrao);
+        d.extensaoPendente = true;
+        d.extensaoMotivo = r.motivo || 'Saída do Sesc a definir pela supervisão.';
+      }
       d.logisticaPendente = true;
       d.logisticaMotivo = r.motivo || '';
       d.embOrigem = '';
@@ -803,9 +815,11 @@
     var sel = f.elements.hora;
     if (!dia) { sel.innerHTML = '<option value="">Escolha a data primeiro</option>'; f._livres = null; return; }
     var horas = listaDia(dia).map(function (h) { return { hora: h, ocupado: false }; });
+    f._extAtiva = false;
     if (window.painelLogistica) {
       try {
         var r = await window.painelLogistica({ acao: 'abrir', data: dia });
+        f._extAtiva = !!(r && r.permanenciaEstendida === true && f.elements.data.value === dia);
         if (r && Array.isArray(r.horarios) && r.horarios.length) horas = r.horarios;
       } catch (e) {}
     }
@@ -988,6 +1002,7 @@
     if (d.escola.length < 2) return avisar('Informe a escola ou o grupo.');
     if (!d.data) return avisar('Informe a data.');
     if (!d.hora) return avisar('Escolha um horário.');
+    if (d.estendida && !f._extAtiva) return avisar('A permanência estendida ainda não está disponível. Use o botão Preciso de ajuda para falar com a supervisão.');
     if (!d.contato) return avisar('Informe um telefone.');
     if (!EMAIL.test(d.email)) return avisar('Informe um e-mail válido.');
     if (!d.lgpd) return avisar('Leia a política de privacidade e marque a autorização.');
@@ -1009,7 +1024,7 @@
         return;
       }
       var rede = !e || !e.status || e.status === 404 || e.status >= 500;
-      if (rede && window.painelSolicitarVisita) {
+      if (rede && !d.estendida && window.painelSolicitarVisita) {
         try {
           await window.painelSolicitarVisita(Object.assign({}, d, { logisticaMotivo: 'A supervisão confirma o horário de embarque.' }));
           sucesso({ pendente: true }, d);
@@ -1199,7 +1214,7 @@
   if (!document.getElementById('log-css')) {
     var s = document.createElement('style');
     s.id = 'log-css';
-    s.textContent = '#logcal .calbar a.btn{text-decoration:none;color:#fff}.medw input[type=time][readonly]{background:#f4f1e8}.vpub{max-width:760px;margin:0 auto}#vpub .vfoot{grid-column:1/-1;display:grid;grid-template-columns:auto auto;grid-template-areas:"consent consent" "privacy submit";justify-content:space-between;align-items:center;gap:12px 16px;margin-top:2px;padding-top:12px;border-top:1.5px solid #ead9a4}#vpub .vfoot .chk{grid-area:consent;align-items:flex-start;gap:10px;margin:0;font-size:14.5px;font-weight:700;line-height:1.4}#vpub .vfoot .chk input{width:18px;height:18px;min-width:18px;margin:2px 0 0;padding:0;flex:none;accent-color:#2d2e5f}#vpub .vfoot .btn{align-self:center;width:auto;margin:0;white-space:nowrap}#vpub .vfoot [data-logact=privacidade]{grid-area:privacy;justify-self:start}#vpub .vfoot [type=submit]{grid-area:submit;justify-self:end}@media(max-width:700px){#vpub .vfoot{grid-template-columns:1fr;grid-template-areas:"consent" "privacy" "submit"}#vpub .vfoot .btn{width:100%;white-space:normal;justify-self:stretch}}.vpub h2{font-family:Bevan,Georgia,serif;font-weight:400;color:#2d2e5f;font-size:1.6rem}[data-logmsg]{white-space:pre-wrap}.endrow{display:flex;gap:8px;align-items:end}.endrow label{flex:1}.endrow .btn{flex:none}.logmap{margin-top:8px;border:1.5px solid #d4d4e0;border-radius:10px;overflow:hidden;background:#eef0f6}.logmap iframe{display:block;width:100%;height:220px;border:0}#logvisitas .it{align-items:end}#logcal .cg{min-width:0}#logcal .logchip{display:block;width:100%;margin-top:2px;padding:1px 4px;border-radius:4px;font:700 11px Nunito,sans-serif;line-height:1.2;text-align:left;white-space:normal;cursor:pointer}#logcal .logsol{background:#fff;color:#8a5a00;border:1.5px dashed #c48a12}#logcal .logfeito{background:#f6e4e4;color:#7a3030;border:1.5px solid #e4c4c4}#logcal .logchip.logbus{background:#d7f3ea;color:#0c6b5a;border:1.5px solid #9ed9c8;display:flex;flex-direction:column;align-items:flex-start;gap:1px;white-space:normal;text-align:left}#logcal .logchip.logbus.logsol{border-style:dashed}#logcal .logchip b{font-size:9px;letter-spacing:.02em;text-transform:uppercase}#logcal .logscroll{overflow:auto;max-width:100%;max-height:min(78vh,calc(100dvh - 7rem));overscroll-behavior:contain}#logcal .loggrade{border-collapse:separate;border-spacing:0;border-left:1px solid #ead9a4;min-width:1100px;font-size:12.5px}#logcal .loggrade th{position:sticky;top:0;z-index:3;background:#2d2e5f;color:#fff;font-weight:700;text-align:left;padding:6px 8px;white-space:nowrap;box-shadow:0 1px 0 #2d2e5f}#logcal .loggrade th:first-child{box-shadow:-1px 0 0 #2d2e5f,0 1px 0 #2d2e5f}#logcal .loggrade td{border-right:1px solid #ead9a4;border-bottom:1px solid #ead9a4;padding:6px 8px;vertical-align:top;background:#fff}#logcal .loggrade tbody tr:first-child td{border-top:1px solid #ead9a4}#logcal .loggrade td.mes{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:800;text-align:center;background:#f6e4e4;letter-spacing:.04em}#logcal .loggrade tr.bus td{background:#e5f6f0}#logcal .loggrade td.qtd{text-align:center;font-weight:800}#logcal .loglink{background:none;border:0;padding:0;color:#2d2e5f;font-weight:800;text-decoration:underline;cursor:pointer;font:inherit;text-align:left}#logcal .bustit{display:block;font-size:10px;font-weight:800;color:#0c6b5a;margin-top:2px}#logcal .loggrade tr.bus td.mes{background:#f6e4e4;color:#2d2e5f}html.sovis nav,html.sovis #wa,html.sovis #authbtn,html.sovis .vsel{display:none!important}html.sovis [data-hhome]{cursor:default}#logdev>summary{display:block;cursor:pointer;background:#2d2e5f;color:#fff;border-radius:10px;padding:10px 14px;list-style:none;font-weight:800}#logdev>summary::-webkit-details-marker{display:none}#logdev>summary::before{content:"▸ "}#logdev[open]>summary::before{content:"▾ "}#logdev[open]>summary{margin-bottom:12px}#logdev:not([open])>:not(summary){display:none}#logmail{grid-template-columns:1fr}#logmail .btn{justify-self:start;width:auto}h2.logsec{margin:8px 2px 12px;font-size:1.55rem;line-height:1.2}.vconf{display:block;border:2.5px solid #2d2e5f;border-left:10px solid #ebb819;border-radius:12px;background:#fff;padding:12px 16px;margin:12px 0}.vconf-l{display:block;font:800 12px Nunito,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#c4301b;margin-bottom:4px}.vconf-t{display:block;font:800 1.35rem Nunito,sans-serif;color:#2d2e5f;line-height:1.25}.vconf-s{display:block;font:700 .95rem Nunito,sans-serif;color:#4a4b63;margin-top:4px}.logcomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.btn.vcomp{width:100%;font-size:1.1rem;padding:14px 18px}.vbus{display:grid;gap:8px;margin-top:6px}.vbus-r{display:flex;gap:12px;align-items:baseline}.vbus-t{font:800 1.2rem Nunito,sans-serif;color:#2d2e5f;min-width:62px;flex:none}';
+    s.textContent = '#logcal .calbar a.btn{text-decoration:none;color:#fff}.medw input[type=time][readonly]{background:#f4f1e8}.vpub{max-width:760px;margin:0 auto}#vpub .vfoot{grid-column:1/-1;display:grid;grid-template-columns:auto auto;grid-template-areas:"consent consent" "privacy submit";justify-content:space-between;align-items:center;gap:12px 16px;margin-top:2px;padding-top:12px;border-top:1.5px solid #ead9a4}#vpub .vfoot .chk{grid-area:consent;align-items:flex-start;gap:10px;margin:0;font-size:14.5px;font-weight:700;line-height:1.4}#vpub .vfoot .chk input{width:18px;height:18px;min-width:18px;margin:2px 0 0;padding:0;flex:none;accent-color:#2d2e5f}#vpub .vfoot .btn{align-self:center;width:auto;margin:0;white-space:nowrap}#vpub .vfoot [data-logact=privacidade]{grid-area:privacy;justify-self:start}#vpub .vfoot [type=submit]{grid-area:submit;justify-self:end}@media(max-width:700px){#vpub .vfoot{grid-template-columns:1fr;grid-template-areas:"consent" "privacy" "submit"}#vpub .vfoot .btn{width:100%;white-space:normal;justify-self:stretch}}.vpub h2{font-family:Bevan,Georgia,serif;font-weight:400;color:#2d2e5f;font-size:1.6rem}[data-logmsg]{white-space:pre-wrap}.endrow{display:flex;gap:8px;align-items:end}.endrow label{flex:1}.endrow .btn{flex:none}.logmap{margin-top:8px;border:1.5px solid #d4d4e0;border-radius:10px;overflow:hidden;background:#eef0f6}.logmap iframe{display:block;width:100%;height:220px;border:0}#logvisitas .it{align-items:end}#logcal .cg{min-width:0}#logcal .logchip{display:block;width:100%;margin-top:2px;padding:1px 4px;border-radius:4px;font:700 11px Nunito,sans-serif;line-height:1.2;text-align:left;white-space:normal;cursor:pointer}#logcal .logsol{background:#fff;color:#8a5a00;border:1.5px dashed #c48a12}#logcal .logfeito{background:#f6e4e4;color:#7a3030;border:1.5px solid #e4c4c4}#logcal .logchip.logbus{background:#d7f3ea;color:#0c6b5a;border:1.5px solid #9ed9c8;display:flex;flex-direction:column;align-items:flex-start;gap:1px;white-space:normal;text-align:left}#logcal .logchip.logbus.logsol{border-style:dashed}#logcal .logchip b{font-size:9px;letter-spacing:.02em;text-transform:uppercase}#logcal .logscroll{overflow:auto;max-width:100%;max-height:min(78vh,calc(100dvh - 7rem));overscroll-behavior:contain}#logcal .loggrade{border-collapse:separate;border-spacing:0;border-left:1px solid #ead9a4;min-width:1100px;font-size:12.5px}#logcal .loggrade th{position:sticky;top:0;z-index:3;background:#2d2e5f;color:#fff;font-weight:700;text-align:left;padding:6px 8px;white-space:nowrap;box-shadow:0 1px 0 #2d2e5f}#logcal .loggrade th:first-child{box-shadow:-1px 0 0 #2d2e5f,0 1px 0 #2d2e5f}#logcal .loggrade td{border-right:1px solid #ead9a4;border-bottom:1px solid #ead9a4;padding:6px 8px;vertical-align:top;background:#fff}#logcal .loggrade tbody tr:first-child td{border-top:1px solid #ead9a4}#logcal .loggrade td.mes{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:800;text-align:center;background:#f6e4e4;letter-spacing:.04em}#logcal .loggrade tr.bus td{background:#e5f6f0}#logcal .loggrade td.qtd{text-align:center;font-weight:800}#logcal .loglink{background:none;border:0;padding:0;color:#2d2e5f;font-weight:800;text-decoration:underline;cursor:pointer;font:inherit;text-align:left}#logcal .bustit{display:block;font-size:10px;font-weight:800;color:#0c6b5a;margin-top:2px}#logcal .loggrade tr.bus td.mes{background:#f6e4e4;color:#2d2e5f}html.sovis nav,html.sovis #authbtn,html.sovis .vsel{display:none!important}html.sovis [data-hhome]{cursor:default}#logdev>summary{display:block;cursor:pointer;background:#2d2e5f;color:#fff;border-radius:10px;padding:10px 14px;list-style:none;font-weight:800}#logdev>summary::-webkit-details-marker{display:none}#logdev>summary::before{content:"▸ "}#logdev[open]>summary::before{content:"▾ "}#logdev[open]>summary{margin-bottom:12px}#logdev:not([open])>:not(summary){display:none}#logmail{grid-template-columns:1fr}#logmail .btn{justify-self:start;width:auto}h2.logsec{margin:8px 2px 12px;font-size:1.55rem;line-height:1.2}.vconf{display:block;border:2.5px solid #2d2e5f;border-left:10px solid #ebb819;border-radius:12px;background:#fff;padding:12px 16px;margin:12px 0}.vconf-l{display:block;font:800 12px Nunito,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#c4301b;margin-bottom:4px}.vconf-t{display:block;font:800 1.35rem Nunito,sans-serif;color:#2d2e5f;line-height:1.25}.vconf-s{display:block;font:700 .95rem Nunito,sans-serif;color:#4a4b63;margin-top:4px}.logcomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.btn.vcomp{width:100%;font-size:1.1rem;padding:14px 18px}.vbus{display:grid;gap:8px;margin-top:6px}.vbus-r{display:flex;gap:12px;align-items:baseline}.vbus-t{font:800 1.2rem Nunito,sans-serif;color:#2d2e5f;min-width:62px;flex:none}';
     document.head.appendChild(s);
   }
 
@@ -1208,17 +1223,16 @@
   // a ficha pública da visita (agendamentos) não carrega esses dados.
   async function salvarAcomp(id, f) {
     if (!id || !f || !f.elements || !supervision()) return;
-    var db = API.db && API.db();
-    if (!db) return;
     var est = !!(f.elements.estendida && f.elements.estendida.checked);
-    var nome = f.elements.acompNome ? String(f.elements.acompNome.value || '').trim() : '';
-    var fone = f.elements.acompFone ? String(f.elements.acompFone.value || '').trim() : '';
-    var ref = db.collection('agendsup').doc(id);
+    var nome = est && f.elements.acompNome ? String(f.elements.acompNome.value || '').trim() : '';
+    var fone = est && f.elements.acompFone ? String(f.elements.acompFone.value || '').trim() : '';
+    var anterior = (API.agendsup ? API.agendsup() : []).find(function (x) { return x.agendamento === id; });
+    if (!nome && !fone && !anterior) return '';
     try {
-      if (!est || (!nome && !fone)) { await ref.delete(); return; }
-      await ref.set({ agendamento: id, acompNome: nome, acompFone: fone, ts: Date.now() });
+      await API.salvarAcomp(id, nome, fone);
+      return '';
     } catch (e) {
-      avisar('A visita foi salva, mas o contato do acompanhante não. Confira sua permissão de supervisão.');
+      return 'A visita foi salva, mas o contato do acompanhante não. Confira se o acesso privado já está ativo.';
     }
   }
   window.LOG = {

@@ -6,7 +6,7 @@
 
 Deno.env.set("LOGISTICA_SEM_SERVIDOR", "1");
 
-const { calcularUm, cfgDe, janelasDe } = await import("./index.ts");
+const { calcularUm, cfgDe, janelasDe, ocupaHorario } = await import("./index.ts");
 import type { Cfg, Visita } from "./index.ts";
 
 const SESC = "Av. Sesc, 100, Piracicaba, SP";
@@ -120,7 +120,7 @@ Deno.test("visita estendida: saída que perde o limite de chegada é recusada", 
 Deno.test("encaixe: visita comum cruza a volta tardia da estendida e é recusada", async () => {
   const r = await calcularUm("k".repeat(30), cfg(), [visitaA()], "2027-03-10", "11:30", [ORIGEM_B], "30", "Ônibus do Sesc", "", true);
   assert(!r.ok, "volta 12:30–13:10 cruza a volta de A (13:00–13:40); devia recusar");
-  assert(r.motivo.includes("Escola A"), "motivo cita a visita A: " + r.motivo);
+  assert(r.motivo.includes("outra visita"), "motivo não identifica outro grupo: " + r.motivo);
 });
 
 Deno.test("encaixe: com estendida e saída depois, o mesmo horário cabe", async () => {
@@ -140,7 +140,7 @@ Deno.test("encaixe: saída 14:00 falta tempo de rua entre as voltas", async () =
     saidaSesc: "14:00",
   });
   assert(!r.ok, "volta de A termina 13:40 na origem A; buscar B às 14:00 não cobre 30 min + margem");
-  assert(r.motivo.includes("Escola A"), "motivo cita a visita A: " + r.motivo);
+  assert(r.motivo.includes("outra visita"), "motivo não identifica outro grupo: " + r.motivo);
 });
 
 Deno.test("pedido público sem saída definida: reserva a mediação e marca extensão pendente", async () => {
@@ -169,3 +169,14 @@ Deno.test("regressão: visita comum encosta quando o ônibus já está livre", a
 
 // fetchOriginal fica guardado caso outro arquivo de teste precise restaurar.
 void fetchOriginal;
+
+Deno.test("grade vigente: 90 min, encostar pode, sobrepor não; a volta não bloqueia mediação", () => {
+  const v = visitaA();
+  assert(ocupaHorario(v, "08:45", 90), "08:45–10:15 cruza a visita");
+  assert(!ocupaHorario(v, "08:30", 90), "08:30–10:00 encosta");
+  assert(!ocupaHorario(v, "11:00", 90), "11:00–12:30 encosta e a volta tardia não bloqueia a grade");
+  assert(ocupaHorario({ ...v, fim: "" }, "11:15", 90), "fim ausente usa 90 min configurados");
+});
+Deno.test("pedido de extensão sem saída definida reserva a ida, não inventa a volta", () => {
+  assert(janelasDe({ ...visitaA(), extensaoPendente: true, embSesc: "" }, cfg()).length === 1, "há somente a janela da ida");
+});

@@ -48,6 +48,7 @@ export type Visita = {
   busLivreEndereco: string;
   logisticaPendente: boolean;
   estendida: boolean;
+  extensaoPendente?: boolean;
   voltaLimite: string;
   voltaMin: number;
 };
@@ -369,6 +370,7 @@ function visitaDe(id: string, d: Record<string, unknown>): Visita | null {
     busLivreEndereco: texto(d.busLivreEndereco, 180),
     logisticaPendente: d.logisticaPendente === true,
     estendida: d.estendida === true,
+    extensaoPendente: d.extensaoPendente === true,
     voltaLimite: normHora(d.voltaLimite) || "",
     voltaMin: clamp(d.voltaMin, 0, 600, 0),
   };
@@ -381,7 +383,7 @@ function ocupa(v: Visita) {
 /** Um horário só está livre se a visita inteira (durPadrao) couber sem cruzar a
  * reserva, do início ao fim real dela. Pode encostar no limite (uma termina
  * 14:30, a outra começa 14:30). Vale para ônibus e transporte próprio. */
-function ocupaHorario(v: Visita, hora: string, durPadrao: number) {
+export function ocupaHorario(v: Visita, hora: string, durPadrao: number) {
   if (!ocupa(v)) return false;
   const slot = toMin(hora);
   const ini = toMin(v.hora);
@@ -409,7 +411,7 @@ export function janelasDe(v: Visita, cfg: Cfg): Janela[] {
     out.push({ ini: iniIda, fim: H, de: emb0?.endereco || ori, para: cfg.enderecoSesc, rotulo: "ida", vid: v.id });
   }
   const s = toMin(v.embSesc);
-  if (s != null) {
+  if (s != null && !(v.estendida && v.extensaoPendente)) {
     let vmin = v.voltaMin || 0;
     if (!vmin) {
       const bl = toMin(v.busLivreHora);
@@ -661,6 +663,7 @@ export async function calcularUm(
   if (Number.isFinite(n) && n > cfg.lotacao) {
     return vazio({ motivo: `O ônibus do Sesc leva até ${cfg.lotacao} pessoas. Para um grupo maior, use transporte próprio.` });
   }
+  if (op.estendida && op.saidaSesc && !horaOk(op.voltaLimite || "")) return vazio({ motivo: "Informe o limite de chegada à origem." });
   if (!enderecos.length) return vazio({ pendente: true, motivo: "Informe o endereço de embarque." });
   if (!cfg.enderecoSesc) {
     return vazio({ pendente: true, motivo: "A supervisão ainda vai confirmar o horário de embarque." });
@@ -821,11 +824,11 @@ export async function calcularUm(
     { ini: primeiro, fim: H, de: stops[0].endereco, para: cfg.enderecoSesc, rotulo: "ida", vid: ignoreId || "" },
     { ini: saida, fim: saida + volta, de: cfg.enderecoSesc, para: stops[0].endereco, rotulo: "volta", vid: ignoreId || "" },
   ];
-  let cruz: { v: Visita; rotulo: string } | null = null;
+  let cruz: { rotulo: string } | null = null;
   for (const v of doDia) {
     for (const j of janelasDe(v, cfg)) {
-      for (const m of minhas) {
-        if (await cruza(m, j)) cruz = { v, rotulo: j.rotulo };
+      for (const m of estendida && !saidaPedida ? minhas.slice(0, 1) : minhas) {
+        if (await cruza(m, j)) cruz = { rotulo: j.rotulo };
         if (cruz) break;
       }
       if (cruz) break;
@@ -833,13 +836,8 @@ export async function calcularUm(
     if (cruz) break;
   }
   if (cruz) {
-    const msg = "Nesse intervalo o ônibus está na " + cruz.rotulo + " da visita das " + cruz.v.hora + (cruz.v.escola ? " (" + cruz.v.escola + ")" : "") + ".";
-    if (estendida && !saidaPedida) {
-      extensaoPendente = true;
-      extensaoMotivo = msg + " A supervisão define a saída do Sesc.";
-    } else {
-      return vazio({ motivo: msg, embarques, embOrigem: embarques[0].hora, estimativa });
-    }
+    const msg = "Nesse intervalo o ônibus está na " + cruz.rotulo + " de outra visita.";
+    return vazio({ motivo: msg, embarques, embOrigem: embarques[0].hora, estimativa });
   }
 
   const busLivreHora = estendida ? toHH(H) : toHH(saida + volta);
@@ -847,7 +845,7 @@ export async function calcularUm(
   const base = {
     embarques,
     embOrigem: embarques[0].hora,
-    embSesc,
+    embSesc: estendida && extensaoPendente ? "" : embSesc,
     fim: fimVisita,
     duracao: duracao > 0 ? duracao : 0,
     busLivreHora,
@@ -923,6 +921,7 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
     const lista = dia ? horariosDia(cfg, dia) : cfg.horarios;
     const doDia = dia ? visitas.filter((v) => v.data === dia) : [];
     return json({
+      permanenciaEstendida: true,
       horarios: lista.map((hora) => ({ hora, ocupado: doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao)) })),
       disponiveis: lista.filter((hora) => !doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao))),
       durPadrao: cfg.durPadrao,
@@ -1044,7 +1043,7 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   const opExt = {
     estendida: body.estendida === true || body.estendida === "true" || body.estendida === "1" || body.estendida === "sim" || body.estendida === "on",
     voltaLimite: normHora(body.voltaLimite) || texto(body.voltaLimite, 5),
-    saidaSesc: normHora(body.saidaSesc) || "",
+    saidaSesc: acao === "calcular" ? normHora(body.saidaSesc) || "" : "",
   };
   if (!DIA.test(dia)) return json({ error: "Informe a data." }, 400);
 
@@ -1093,6 +1092,7 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   const email = texto(body.email, 120).toLowerCase();
   if (escola.length < 2) return json({ error: "Informe a escola ou o grupo." }, 400);
   if (!emailOk(email)) return json({ error: "Informe um e-mail válido." }, 400);
+  if (opExt.estendida && transporte === "Ônibus do Sesc" && !horaOk(opExt.voltaLimite)) return json({ error: "Informe até que horas o grupo precisa chegar de volta à origem." }, 400);
   if (!lgpdOk(body.lgpd)) return json({ error: "Autorize a política de privacidade para enviar a solicitação." }, 400);
   if (transporte === "Ônibus do Sesc" && !enderecos.length) return json({ error: "Informe o endereço de embarque." }, 400);
   if (!resultado.ok && !resultado.pendente) {
@@ -1131,7 +1131,7 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
     estendida: opExt.estendida,
     voltaLimite: opExt.estendida ? opExt.voltaLimite : "",
     voltaMin: resultado.voltaMin,
-    extensaoPendente: opExt.estendida ? resultado.extensaoPendente : false,
+    extensaoPendente: opExt.estendida && transporte === "Ônibus do Sesc",
     extensaoMotivo: opExt.estendida ? resultado.extensaoMotivo : "",
     extensaoMax: opExt.estendida ? resultado.extensaoMax : "",
   };
