@@ -677,7 +677,7 @@
     box.outerHTML = calendarioHtml();
   }
   function textoPrivacidade() {
-    return '<h3>Política de privacidade — LGPD</h3><p>A mediação cultural do Sesc Piracicaba usa os dados deste formulário para analisar e agendar a visita do grupo. O envio reserva o horário escolhido enquanto a supervisão analisa o pedido.</p><p>Coletamos o nome da escola ou do grupo, o tipo de instituição, a faixa etária, o número de pessoas, o nome do responsável, o telefone, o e-mail, observações de acessibilidade e, quando o grupo pede o ônibus do Sesc, os endereços de embarque.</p><p>A supervisão e a equipe de mediação que entra no sistema veem esses dados. O formulário público não mostra os pedidos das outras instituições. O e-mail serve para avisar que a solicitação chegou.</p><p>O registro fica guardado enquanto a visita fizer parte da agenda. A instituição pode pedir correção ou exclusão à supervisão da mediação cultural.</p><p>O envio só segue depois que o responsável marca que leu esta política e autoriza o uso dos dados para essa finalidade.</p>';
+    return '<h3>Política de privacidade — LGPD</h3><p>A mediação cultural do Sesc Piracicaba usa os dados deste formulário para analisar e agendar a visita do grupo. O envio reserva o horário escolhido enquanto a supervisão analisa o pedido.</p><p>Coletamos o nome da escola ou do grupo, o tipo de instituição, a faixa etária, o número de pessoas, o nome do responsável, o telefone, o e-mail, observações de acessibilidade e, quando o grupo pede o ônibus do Sesc, os endereços de embarque.</p><p>A supervisão, a equipe de mediação e as pessoas autorizadas a gerenciar agendamentos podem consultar esses dados para organizar as visitas. O formulário público não mostra os pedidos das outras instituições. O e-mail serve para avisar que a solicitação chegou.</p><p>O registro fica guardado enquanto a visita fizer parte da agenda. A instituição pode pedir correção ou exclusão à supervisão da mediação cultural.</p><p>O envio só segue depois que o responsável marca que leu esta política e autoriza o uso dos dados para essa finalidade.</p>';
   }
   function abrirPrivacidade() {
     var box = document.getElementById('lgpd-box');
@@ -1243,6 +1243,8 @@
     salvarAcomp: salvarAcomp,
     linha: linha,
     painelCard: painelCard,
+    calendarioHtml: calendarioHtml,
+    pintarCal: pintarCal,
     areaDev: areaDev,
     bootPublico: bootPublico,
     ligar: function (o) { API = o || {}; },

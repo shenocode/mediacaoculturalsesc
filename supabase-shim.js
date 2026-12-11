@@ -93,10 +93,11 @@
       // sem login: só a versão pública (sem contato nem observações), ver 10_agenda_publica.sql
       r = await ok(sb.rpc('agenda_publica'));
     } else {
-      r = await ok(sb.from('docs').select('id,data').eq('path', p).limit(5000));
+      r = await ok(sb.from('docs').select('id,data').eq('path', p === 'agendamentos/gestao' ? 'agendamentos' : p).limit(5000));
     }
     var m = new Map();
     (r.data || []).forEach(function (row) { m.set(row.id, row.data); });
+    if (p === 'agendamentos/gestao' && !subs[p]?.size) return;
     caches[p] = m;
     emit(p);
   }
@@ -117,7 +118,10 @@
     channel = sb.channel('painel-db')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'docs' }, function (pl) {
         var row = pl.new && pl.new.path ? pl.new : pl.old; if (!row || !row.path) return;
-        apply(row.path, row.id, pl.eventType, pl.new && pl.new.data);
+        if (ME && ME.role === 'agendamentos' && row.path === 'agendamentos') {
+          if (subs['agendamentos/gestao']?.size) fetchPath('agendamentos/gestao').catch(function () {});
+          if (subs.agendamentos?.size) fetchPath('agendamentos').catch(function () {});
+        } else apply(row.path, row.id, pl.eventType, pl.new && pl.new.data);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'user_docs' }, function (pl) {
         var row = pl.new && pl.new.owner ? pl.new : pl.old; if (!row || !row.owner) return;
@@ -144,7 +148,7 @@
         } else {
           fetchPath(path).catch(function (e) { h.err(e); });
         }
-        return function () { subs[path].delete(h); };
+        return function () { subs[path].delete(h); if (path === 'agendamentos/gestao') { delete caches[path]; delete lastFetch[path]; } };
       },
       doc: function (id) { return docRef(path, id); }
     };
@@ -208,24 +212,27 @@
         var body = strip(d);
         if (user) await ok2(function () { return sb.from('user_docs').upsert({ owner: path.slice(USER_PREFIX.length), id: id, data: body, updated_at: new Date().toISOString() }); });
         else await ok2(function () { return sb.from('docs').upsert({ path: path, id: id, data: body, updated_at: new Date().toISOString() }); });
-        if (subs[path] && subs[path].size) { cache(path).set(id, body); emit(path); }
+        if (subs[path] && subs[path].size && !(path === 'agendamentos' && ME?.role === 'agendamentos')) { cache(path).set(id, body); emit(path); }
+        if (path === 'agendamentos' && ME?.role === 'agendamentos') fetchPath('agendamentos/gestao').catch(function () {});
         if (!user) planilhaTocar(path, null);
       },
       update: async function (d) {
         var s = splitDel(d);
         if (user) await ok2(function () { return sb.rpc('user_doc_update', { p_id: id, p_patch: s.patch, p_del: s.del }); });
         else await ok2(function () { return sb.rpc('doc_update', { p_path: path, p_id: id, p_patch: s.patch, p_del: s.del }); });
-        if (subs[path] && subs[path].size && cache(path).has(id)) {
+        if (subs[path] && subs[path].size && cache(path).has(id) && !(path === 'agendamentos' && ME?.role === 'agendamentos')) {
           var cur = Object.assign({}, cache(path).get(id), s.patch);
           s.del.forEach(function (k) { delete cur[k]; });
           cache(path).set(id, cur); emit(path);
         }
+        if (path === 'agendamentos' && ME?.role === 'agendamentos') fetchPath('agendamentos/gestao').catch(function () {});
         if (!user) planilhaTocar(path, s.patch);
       },
       delete: async function () {
         if (user) await ok2(function () { return sb.from('user_docs').delete().eq('owner', path.slice(USER_PREFIX.length)).eq('id', id); });
         else await ok2(function () { return sb.from('docs').delete().eq('path', path).eq('id', id); });
         if (subs[path] && subs[path].size) { cache(path).delete(id); emit(path); }
+        if (path === 'agendamentos' && ME?.role === 'agendamentos') fetchPath('agendamentos/gestao').catch(function () {});
         if (!user) planilhaTocar(path, null);
       }
     };
@@ -235,7 +242,7 @@
   /* ---------- usuário ---------- */
   var userApi = {
     id: async function () { return ME ? ME.id : null; },
-    consultaAgendamentos: function () { return !!ME && ME.role === 'agendamentos'; },
+    gerenciaAgendamentos: function () { return !!ME && ME.role === 'agendamentos'; },
     isOwner: function () { return !!ME && ME.role === 'supervisao'; },
     canEdit: function () { return !!ME && (ME.role === 'supervisao' || ME.role === 'equipe'); },
     me: async function () { return ME ? { id: ME.id, name: ME.nome, email: ME.email } : null; },
@@ -497,10 +504,6 @@
     if (!ME || ME.role !== 'supervisao') return { email: '', de: '' };
     var r = await ok(sb.rpc('aviso_visita'));
     return r.data || { email: '', de: '' };
-  };
-  window.painelConsultaAgendamentos = async function () {
-    await ready;
-    return (await ok(sb.rpc('agendamentos_consulta'))).data || [];
   };
   window.painelSalvarAcomp = async function (id, nome, telefone) {
     await ready;
