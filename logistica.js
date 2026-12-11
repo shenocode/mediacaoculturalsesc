@@ -123,6 +123,8 @@
     return '';
   }
   function supervision() { return !!(window.__logEd && window.__logEd()); }
+  function gestorAg() { return !!window.__logGestorAg?.(); }
+  function podeAcomp() { return supervision() || gestorAg(); }
 
   function rowEnd(valor) {
     return '<div class=endrow><label>Endereço de embarque<input name=end value="' + esc(valor || '') + '" placeholder="Rua, número, bairro, cidade" autocomplete=street-address></label><button type=button class="btn g" data-logact=tirar-end aria-label="Tirar endereço">✕</button></div>';
@@ -177,13 +179,13 @@
   // mediação e a saída do Sesc (volta) passam a ser horários separados.
   // Os valores chegam via hidratar(); aqui só o marcado/não marcado importa.
   function estHtml(v) {
-    var ed = supervision();
+    var ed = podeAcomp();
     var det = '<div data-estint hidden>' +
       '<label data-tr hidden>Volta à origem até (limite combinado com o grupo)<input name=voltaLimite type=time></label>' +
       '<p class=mut data-estmsg hidden></p>' +
       (ed ? '<label>Quem acompanha o grupo nas outras atividades (fora da equipe)<input name=acompNome autocomplete=off></label>' +
         '<label>Telefone de contato dessa pessoa<input name=acompFone type=tel inputmode=tel autocomplete=off></label>' +
-        '<p class=mut>Nome e telefone do acompanhante só aparecem aqui, para a supervisão. O solicitante não vê.</p>' : '') +
+        '<p class=mut>Somente a supervisão e quem gerencia agendamentos veem este contato. O solicitante não vê.</p>' : '') +
       '</div>';
     return '<div class=medw data-estbox><label class=chk style="border-bottom:0"><input type=checkbox name=estendida' + (v === true || v === 'on' ? ' checked' : '') + '> <b>Permanência estendida no Sesc</b></label><p class=mut style="margin-top:0">O grupo fica para outras atividades depois da mediação; a saída do Sesc para a volta é definida depois, sem bloquear o dia para outros grupos.</p>' + det + '</div>';
   }
@@ -322,6 +324,7 @@
     var ac = rec.id && API.agendsup ? (API.agendsup() || []).find(function (x) { return x.agendamento === rec.id; }) : null;
     if (f.elements.acompNome) f.elements.acompNome.value = ac && ac.acompNome || '';
     if (f.elements.acompFone) f.elements.acompFone.value = ac && ac.acompFone || '';
+    if (gestorAg() && rec.id && f.elements.acompNome) carregarAcomp(f, rec.id);
     if (f.elements.contatoTipo && rec.contatoTipo) f.elements.contatoTipo.value = rec.contatoTipo;
     sync(f);
     var em = f.querySelector('[data-estmsg]');
@@ -677,7 +680,7 @@
     box.outerHTML = calendarioHtml();
   }
   function textoPrivacidade() {
-    return '<h3>Política de privacidade — LGPD</h3><p>A mediação cultural do Sesc Piracicaba usa os dados deste formulário para analisar e agendar a visita do grupo. O envio reserva o horário escolhido enquanto a supervisão analisa o pedido.</p><p>Coletamos o nome da escola ou do grupo, o tipo de instituição, a faixa etária, o número de pessoas, o nome do responsável, o telefone, o e-mail, observações de acessibilidade e, quando o grupo pede o ônibus do Sesc, os endereços de embarque.</p><p>A supervisão e a equipe de mediação que entra no sistema veem esses dados. O formulário público não mostra os pedidos das outras instituições. O e-mail serve para avisar que a solicitação chegou.</p><p>O registro fica guardado enquanto a visita fizer parte da agenda. A instituição pode pedir correção ou exclusão à supervisão da mediação cultural.</p><p>O envio só segue depois que o responsável marca que leu esta política e autoriza o uso dos dados para essa finalidade.</p>';
+    return '<h3>Política de privacidade — LGPD</h3><p>A mediação cultural do Sesc Piracicaba usa os dados deste formulário para analisar e agendar a visita do grupo. O envio reserva o horário escolhido enquanto a supervisão analisa o pedido.</p><p>Coletamos o nome da escola ou do grupo, o tipo de instituição, a faixa etária, o número de pessoas, o nome do responsável, o telefone, o e-mail, observações de acessibilidade e, quando o grupo pede o ônibus do Sesc, os endereços de embarque.</p><p>A supervisão, a equipe de mediação e as pessoas autorizadas a gerenciar agendamentos podem consultar esses dados para organizar as visitas. O formulário público não mostra os pedidos das outras instituições. O e-mail serve para avisar que a solicitação chegou.</p><p>O registro fica guardado enquanto a visita fizer parte da agenda. A instituição pode pedir correção ou exclusão à supervisão da mediação cultural.</p><p>O envio só segue depois que o responsável marca que leu esta política e autoriza o uso dos dados para essa finalidade.</p>';
   }
   function abrirPrivacidade() {
     var box = document.getElementById('lgpd-box');
@@ -1218,15 +1221,36 @@
     document.head.appendChild(s);
   }
 
-  // Grava nome/telefone do acompanhante em doc separado (path agendsup).
-  // As regras do banco deixam ler e escrever esse path só para supervisão;
-  // a ficha pública da visita (agendamentos) não carrega esses dados.
+  // Não retém o contato na lista, na ficha comum nem no rascunho. Carrega
+  // somente com a ficha aberta; não permite alteração antes da leitura.
+  async function carregarAcomp(f, id) {
+    var nome = f.elements.acompNome, fone = f.elements.acompFone;
+    nome.disabled = fone.disabled = true;
+    var aviso = document.createElement('p');
+    aviso.className = 'mut'; aviso.textContent = 'Carregando contato do acompanhante…';
+    nome.closest('label').before(aviso);
+    try {
+      var ac = await API.lerAcomp(id);
+      if (!f.isConnected) return;
+      nome.value = ac?.acompNome || ''; fone.value = ac?.acompFone || '';
+      f._acompAnterior = {nome:nome.value, fone:fone.value};
+      nome.disabled = fone.disabled = false;
+      aviso.remove();
+    } catch (e) {
+      aviso.textContent = 'Não foi possível carregar o contato do acompanhante. Reabra a ficha para tentar.';
+    }
+  }
   async function salvarAcomp(id, f) {
-    if (!id || !f || !f.elements || !supervision()) return;
+    if (!id || !f || !f.elements || !podeAcomp()) return;
     var est = !!(f.elements.estendida && f.elements.estendida.checked);
     var nome = est && f.elements.acompNome ? String(f.elements.acompNome.value || '').trim() : '';
     var fone = est && f.elements.acompFone ? String(f.elements.acompFone.value || '').trim() : '';
     var anterior = (API.agendsup ? API.agendsup() : []).find(function (x) { return x.agendamento === id; });
+    if (gestorAg() && f.elements.acompNome?.disabled) return '';
+    if (gestorAg() && f._acompAnterior) {
+      if (nome === f._acompAnterior.nome && fone === f._acompAnterior.fone) return '';
+      anterior = f._acompAnterior;
+    }
     if (!nome && !fone && !anterior) return '';
     try {
       await API.salvarAcomp(id, nome, fone);
@@ -1243,6 +1267,8 @@
     salvarAcomp: salvarAcomp,
     linha: linha,
     painelCard: painelCard,
+    calendarioHtml: calendarioHtml,
+    pintarCal: pintarCal,
     areaDev: areaDev,
     bootPublico: bootPublico,
     ligar: function (o) { API = o || {}; },
