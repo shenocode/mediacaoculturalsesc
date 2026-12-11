@@ -180,3 +180,13 @@ Deno.test("grade vigente: 90 min, encostar pode, sobrepor não; a volta não blo
 Deno.test("pedido de extensão sem saída definida reserva a ida, não inventa a volta", () => {
   assert(janelasDe({ ...visitaA(), extensaoPendente: true, embSesc: "" }, cfg()).length === 1, "há somente a janela da ida");
 });
+
+Deno.test("evento da equipe sem bloqueio não reserva o horário de grupos", () => {
+  const v = {data:"2026-12-15", hora:"10:00", fim:"11:00", status:"Agendado"} as Visita;
+  if (!ocupaHorario(v,"10:00",90)) throw new Error("O registro antigo precisa continuar bloqueando");
+  if (ocupaHorario({...v,categoriaEvento:"equipe",bloqueiaGrupos:false},"10:00",90)) throw new Error("O evento sem bloqueio não deveria ocupar o horário");
+  if (!ocupaHorario({...v,categoriaEvento:"equipe",bloqueiaGrupos:true},"10:00",90)) throw new Error("O evento com bloqueio precisa ocupar o horário");
+  if (!ocupaHorario({...v,categoriaEvento:"equipe"},"10:00",90)) throw new Error("Sem escolha válida, preservar o bloqueio");
+  if (!ocupaHorario({...v,categoriaEvento:"grupo",bloqueiaGrupos:false},"10:00",90)) throw new Error("Visita de grupo não pode ignorar o bloqueio");
+  if (ocupaHorario({...v,categoriaEvento:"equipe",bloqueiaGrupos:true,status:"Cancelado"},"10:00",90)) throw new Error("Evento cancelado não bloqueia");
+});
