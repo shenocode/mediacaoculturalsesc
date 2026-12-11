@@ -209,7 +209,7 @@
       var vid = f.dataset.vid || '';
       var horas = listaDia(dia);
       if (atual && horas.indexOf(atual) < 0) horas.push(atual);
-      var visitas = (API.visitas ? API.visitas() : []).filter(function (v) { return v.data === dia && OCUPA[v.status || 'Agendado']; });
+      var visitas = (API.visitas ? API.visitas() : []).filter(function (v) { return v.data === dia && OCUPA[v.status || 'Agendado'] && !(v.categoriaEvento === 'equipe' && v.bloqueiaGrupos === false); });
       var dur = cfgAtual().durPadrao;
       var html = horas.map(function (h) {
         var ocup = visitas.some(function (v) {
