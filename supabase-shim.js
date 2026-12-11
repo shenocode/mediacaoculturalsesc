@@ -89,7 +89,7 @@
     var r;
     if (isUserPath(p)) {
       r = await ok(sb.from('user_docs').select('id,data').eq('owner', p.slice(USER_PREFIX.length)).limit(5000));
-    } else if (p === 'agendamentos' && !ME) {
+    } else if (p === 'agendamentos' && (!ME || ME.role === 'agendamentos')) {
       // sem login: só a versão pública (sem contato nem observações), ver 10_agenda_publica.sql
       r = await ok(sb.rpc('agenda_publica'));
     } else {
@@ -235,6 +235,7 @@
   /* ---------- usuário ---------- */
   var userApi = {
     id: async function () { return ME ? ME.id : null; },
+    consultaAgendamentos: function () { return !!ME && ME.role === 'agendamentos'; },
     isOwner: function () { return !!ME && ME.role === 'supervisao'; },
     canEdit: function () { return !!ME && (ME.role === 'supervisao' || ME.role === 'equipe'); },
     me: async function () { return ME ? { id: ME.id, name: ME.nome, email: ME.email } : null; },
@@ -497,6 +498,10 @@
     var r = await ok(sb.rpc('aviso_visita'));
     return r.data || { email: '', de: '' };
   };
+  window.painelConsultaAgendamentos = async function () {
+    await ready;
+    return (await ok(sb.rpc('agendamentos_consulta'))).data || [];
+  };
   window.painelSalvarAcomp = async function (id, nome, telefone) {
     await ready;
     await ok(sb.rpc('salvar_acomp_agendamento', { p_id: id, p_nome: nome, p_fone: telefone }));
@@ -572,7 +577,7 @@
       if (name === 'user') return userApi;
       if (name === 'assets') return assetsApi;
       if (name === 'downloads') return dlApi;
-      if (name === 'room') { if (!ME) return null; return roomApi || (roomApi = makeRoom()); }
+      if (name === 'room') { if (!ME || ME.role === 'agendamentos') return null; return roomApi || (roomApi = makeRoom()); }
       return null;
     }
   };
