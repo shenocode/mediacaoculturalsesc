@@ -318,8 +318,9 @@
     if (f.elements.hora && rec.hora) f.elements.hora.dataset.atual = rec.hora;
     if (f.elements.estendida) f.elements.estendida.checked = !!rec.estendida;
     if (f.elements.voltaLimite) f.elements.voltaLimite.value = rec.voltaLimite || '';
-    if (f.elements.acompNome) f.elements.acompNome.value = rec.acompNome || '';
-    if (f.elements.acompFone) f.elements.acompFone.value = rec.acompFone || '';
+    var ac = rec.id && API.agendsup ? (API.agendsup() || []).find(function (x) { return x.agendamento === rec.id; }) : null;
+    if (f.elements.acompNome) f.elements.acompNome.value = ac && ac.acompNome || '';
+    if (f.elements.acompFone) f.elements.acompFone.value = ac && ac.acompFone || '';
     if (f.elements.contatoTipo && rec.contatoTipo) f.elements.contatoTipo.value = rec.contatoTipo;
     sync(f);
     var em = f.querySelector('[data-estmsg]');
@@ -440,8 +441,8 @@
     var est = !!(f.elements.estendida && f.elements.estendida.checked);
     d.estendida = est;
     d.voltaLimite = est && bus && f.elements.voltaLimite ? String(f.elements.voltaLimite.value || '') : '';
-    d.acompNome = est && f.elements.acompNome ? String(f.elements.acompNome.value || '').trim() : '';
-    d.acompFone = est && f.elements.acompFone ? String(f.elements.acompFone.value || '').trim() : '';
+    // Nome e telefone do acompanhante NÃO vão para a ficha em agendamentos:
+    // ficam em doc separado, só da supervisão (ver salvarAcomp).
     d.voltaMin = 0;
     d.extensaoPendente = false;
     d.extensaoMotivo = '';
@@ -1202,11 +1203,30 @@
     document.head.appendChild(s);
   }
 
+  // Grava nome/telefone do acompanhante em doc separado (path agendsup).
+  // As regras do banco deixam ler e escrever esse path só para supervisão;
+  // a ficha pública da visita (agendamentos) não carrega esses dados.
+  async function salvarAcomp(id, f) {
+    if (!id || !f || !f.elements || !supervision()) return;
+    var db = API.db && API.db();
+    if (!db) return;
+    var est = !!(f.elements.estendida && f.elements.estendida.checked);
+    var nome = f.elements.acompNome ? String(f.elements.acompNome.value || '').trim() : '';
+    var fone = f.elements.acompFone ? String(f.elements.acompFone.value || '').trim() : '';
+    var ref = db.collection('agendsup').doc(id);
+    try {
+      if (!est || (!nome && !fone)) { await ref.delete(); return; }
+      await ref.set({ agendamento: id, acompNome: nome, acompFone: fone, ts: Date.now() });
+    } catch (e) {
+      avisar('A visita foi salva, mas o contato do acompanhante não. Confira sua permissão de supervisão.');
+    }
+  }
   window.LOG = {
     fld: fld,
     sync: sync,
     hidratar: hidratar,
     preparar: preparar,
+    salvarAcomp: salvarAcomp,
     linha: linha,
     painelCard: painelCard,
     areaDev: areaDev,
