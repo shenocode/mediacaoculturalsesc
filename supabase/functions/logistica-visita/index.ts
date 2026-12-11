@@ -186,8 +186,10 @@ async function enviarEmail(
   assunto: string,
   corpo: string,
   anexos?: Anexo[],
+  copia?: string,
 ) {
   const payload: Record<string, unknown> = { from: de, to: [para], subject: assunto, html: corpo };
+  if (copia && copia !== para) payload.cc = [copia];
   if (anexos && anexos.length) {
     payload.attachments = anexos.map((a) => ({
       filename: a.filename,
@@ -1169,14 +1171,29 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
     emailAviso = falha
       ? "A solicitação foi registrada e o horário ficou reservado."
       : "Enviamos o aviso de recebimento para " + email + ". A solicitação será analisada e, em breve, você recebe se está confirmada.";
-    if (emailOk(inbox)) {
-      await enviarEmail(
+    // Separado do recibo da escola e do ofício. Sem a migração, ou sem a
+    // ativação explícita, conserva o remetente e destinatário anteriores.
+    const { data: avisoInterno } = await admin.rpc("aviso_interno_visita");
+    const interno = avisoInterno && typeof avisoInterno === "object"
+      ? avisoInterno as { ativo?: boolean; de?: string; para?: string; cc?: string }
+      : {};
+    const deInterno = texto(interno.de, 120).toLowerCase();
+    const paraInterno = texto(interno.para, 120).toLowerCase();
+    const ccInterno = texto(interno.cc, 120).toLowerCase();
+    const ativo = interno.ativo === true && emailOk(deInterno) && emailOk(paraInterno) &&
+      emailOk(ccInterno) && ccInterno !== paraInterno;
+    const destino = ativo ? paraInterno : inbox;
+    if (emailOk(destino)) {
+      const falhaInterna = await enviarEmail(
         resend,
-        de,
-        inbox,
+        ativo ? deInterno : de,
+        destino,
         "Nova solicitação de agendamento — " + escola,
         "<p>Chegou uma solicitação com status <b>Solicitado</b>. O horário já está reservado. Confira os dados e, se estiver tudo certo, mude o status para <b>Confirmado</b>.</p><p><b>" + html(escola) + "</b><br>" + html(quando) + "<br>" + html(texto(body.contato, 40)) + "<br>" + html(email) + "<br>" + html(transporte) + "</p><p><a href=\"" + html(linkFicha(req, id)) + "\">Abrir a ficha desta solicitação</a></p>",
+        undefined,
+        ativo ? ccInterno : undefined,
       );
+      if (falhaInterna) console.error("aviso interno de agendamento recusado pelo provedor");
     }
   } else {
     emailAviso = "A solicitação foi registrada e o horário ficou reservado. O envio de e-mail ainda não está ativo.";
