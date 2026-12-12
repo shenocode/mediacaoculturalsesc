@@ -1111,6 +1111,9 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
     tipo,
     serie: texto(body.serie, 80),
     resp: texto(body.resp, 120),
+    cargo: texto(body.cargo, 120),
+    telEscola: texto(body.telEscola, 40),
+    interesse: texto(body.interesse, 500),
     contato: texto(body.contato, 40),
     contatoTipo: texto(body.contatoTipo, 40),
     email,
@@ -1139,6 +1142,20 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   };
   const { error } = await admin.from("docs").insert({ path: "agendamentos", id, data: ficha });
   if (error) return json({ error: "Não foi possível enviar a solicitação. Tente de novo." }, 500);
+
+  // Contato de quem acompanha o grupo: fica em agendsup, restrito à supervisão
+  // (mesma regra de privacidade do contato da permanência estendida).
+  const acompNome = texto(body.acompNome, 160);
+  const acompFone = texto(body.acompFone, 50);
+  if (acompNome || acompFone) {
+    const { error: acompErr } = await admin.from("docs").upsert({
+      path: "agendsup",
+      id,
+      updated_at: new Date().toISOString(),
+      data: { agendamento: id, acompNome, acompFone },
+    });
+    if (acompErr) console.error("contato do acompanhante não gravado:", acompErr.message);
+  }
 
   let emailEnviado = false;
   let emailAviso = "A solicitação foi registrada. O e-mail de confirmação não saiu agora.";
