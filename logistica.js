@@ -593,6 +593,33 @@
     var p = String(iso || '').split('-');
     return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : (iso || '');
   }
+  function datasSemanais(dia, ate) {
+    var out = [];
+    var p = String(dia || '').split('-'), d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    var l = String(ate || '').split('-'), fim = new Date(Number(l[0]), Number(l[1]) - 1, Number(l[2]));
+    while (d <= fim) {
+      out.push(diaChave(d.getFullYear(), d.getMonth(), d.getDate()));
+      d.setDate(d.getDate() + 7);
+    }
+    return out;
+  }
+  function atualizarRepHint(f) {
+    var hint = f && f.querySelector('[data-rephint]');
+    if (!hint) return;
+    var dia = f.elements.data.value, marcado = f.elements.repSem && f.elements.repSem.checked, ate = f.elements.repAte ? f.elements.repAte.value : '';
+    var btS = f.querySelector('[data-repsave]'), btC = f.querySelector('[data-repclear]');
+    var serie = marcado && dia && ate && ate >= dia;
+    if (btS) btS.textContent = serie ? 'Salvar a série' : 'Salvar este dia';
+    if (btC) btC.textContent = serie ? 'Usar a lista geral na série' : 'Usar a lista geral neste dia';
+    if (!serie) { hint.hidden = true; hint.textContent = ''; return; }
+    var datas = datasSemanais(dia, ate);
+    if (datas.length > 104) { hint.hidden = false; hint.textContent = 'A repetição passa de 2 anos; escolha um fim mais perto.'; return; }
+    var c = cfgAtual();
+    var jaTem = datas.filter(function (d) { return c.grades[d]; });
+    var lista = datas.map(function (d) { return fdBr(d).slice(0, 5); }).join(', ');
+    hint.hidden = false;
+    hint.textContent = 'A grade vale em ' + datas.length + ' datas (toda ' + diaSemana(dia) + '): ' + lista + '.' + (jaTem.length ? ' Atenção: ' + (jaTem.length === 1 ? '1 delas já tem grade específica salva e será substituída.' : jaTem.length + ' delas já têm grade específica salva e serão substituídas.') : ' Nenhuma delas tem grade específica salva.');
+  }
   function diaSemana(iso) {
     var p = String(iso || '').split('-');
     var dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
@@ -1132,7 +1159,8 @@
   function onChange(e) {
     var f = e.target.closest && e.target.closest('form');
     if (!f) return;
-    if (f.id === 'logdia' && e.target.name === 'data') { desenhaDia(e.target.value); return; }
+    if (f.id === 'logdia' && e.target.name === 'data') { desenhaDia(e.target.value); atualizarRepHint(f); return; }
+    if (f.id === 'logdia' && (e.target.name === 'repSem' || e.target.name === 'repAte')) { atualizarRepHint(f); return; }
     if (e.target.name === 'data' && f.id === 'vpub') abrirDia(f);
     if (e.target.name === 'varios' || e.target.name === 'logmanual' || e.target.name === 'data' || e.target.name === 'transporte' || e.target.name === 'estendida' || e.target.name === 'contatoTipo') sync(f);
     if (f.id === 'vpub' && (e.target.name === 'transporte' || e.target.name === 'alunos' || e.target.name === 'estendida' || e.target.name === 'voltaLimite')) filtrarOnibus(f);
@@ -1185,11 +1213,30 @@
       if (!dia) return avisar('Escolha a data.');
       if (!hs.length) return avisar('Informe ao menos um horário neste dia.');
       var atual = cfgBody();
-      atual.grades[dia] = hs;
-      var fora = visitasDia(dia).filter(function (v) { return OCUPA[v.status] && hs.indexOf(v.hora) < 0; });
+      var datas = [dia];
+      if (f.elements.repSem && f.elements.repSem.checked) {
+        var ate = f.elements.repAte.value;
+        if (!ate) return avisar('Escolha até quando repetir.');
+        if (ate < dia) return avisar('A data final precisa ser igual ou depois da data escolhida.');
+        datas = datasSemanais(dia, ate);
+        if (datas.length > 104) return avisar('A repetição passa de 2 anos; escolha um fim mais perto.');
+        var c0 = cfgAtual();
+        var jaTem = datas.filter(function (d) { return c0.grades[d]; });
+        if (jaTem.length && API.ask) {
+          var okS = await API.ask(jaTem.length + ' das ' + datas.length + ' datas já têm grade específica salva e serão substituídas: ' + jaTem.map(function (d) { return fdBr(d); }).join(', ') + '. Continuar?');
+          if (!okS) return;
+        }
+      }
+      var foraTotal = 0;
+      datas.forEach(function (d) {
+        atual.grades[d] = hs;
+        foraTotal += visitasDia(d).filter(function (v) { return OCUPA[v.status] && hs.indexOf(v.hora) < 0; }).length;
+      });
       try {
         await gravarCfg(atual);
-        avisar(fora.length ? 'Grade do dia salva. ' + fora.length + ' visita(s) já reservada(s) ficaram fora da grade, até você mover o horário.' : 'Grade deste dia salva');
+        var msg = datas.length > 1 ? 'Grade salva em ' + datas.length + ' datas (toda ' + diaSemana(dia) + ', até ' + fdBr(f.elements.repAte.value) + ')' : 'Grade deste dia salva';
+        if (foraTotal) msg += '. ' + foraTotal + ' visita(s) já reservada(s) ficaram fora da grade, até você mover o horário.';
+        avisar(msg);
         desenhaDia(dia);
       } catch (err) { avisar('Não foi possível salvar a grade do dia.'); }
       return;
@@ -1273,8 +1320,25 @@
       var dia = diaF && diaF.elements.data.value;
       if (!dia) return avisar('Escolha a data.');
       var body = cfgBody();
-      delete body.grades[dia];
-      gravarCfg(body).then(function () { avisar('Este dia voltou a usar a lista geral'); desenhaDia(dia); }, function () { avisar('Não foi possível atualizar o dia.'); });
+      var datas = [dia];
+      if (diaF.elements.repSem && diaF.elements.repSem.checked) {
+        var ate = diaF.elements.repAte.value;
+        if (!ate) return avisar('Escolha até quando repetir.');
+        if (ate < dia) return avisar('A data final precisa ser igual ou depois da data escolhida.');
+        datas = datasSemanais(dia, ate);
+        if (datas.length > 104) return avisar('A repetição passa de 2 anos; escolha um fim mais perto.');
+      }
+      var c0 = cfgAtual();
+      var jaTem = datas.filter(function (d) { return c0.grades[d]; });
+      var seguir = function () {
+        datas.forEach(function (d) { delete body.grades[d]; });
+        gravarCfg(body).then(function () { avisar(datas.length > 1 ? datas.length + ' datas dessa semana voltaram a usar a lista geral' : 'Este dia voltou a usar a lista geral'); desenhaDia(dia); }, function () { avisar('Não foi possível atualizar o dia.'); });
+      };
+      if (datas.length > 1 && jaTem.length && API.ask) {
+        Promise.resolve(API.ask('Limpar a série remove a grade específica salva em ' + jaTem.length + ' de ' + datas.length + ' datas (' + jaTem.map(function (d) { return fdBr(d); }).join(', ') + '); todas voltam a usar a lista geral. Continuar?')).then(function (okL) { if (okL) seguir(); });
+        return;
+      }
+      seguir();
       return;
     }
     if (act === 'mover') { e.preventDefault(); mover(b.dataset.id); return; }
