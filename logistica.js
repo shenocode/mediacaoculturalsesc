@@ -592,6 +592,33 @@
     var p = String(iso || '').split('-');
     return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : (iso || '');
   }
+  function datasSemanais(dia, ate) {
+    var out = [];
+    var p = String(dia || '').split('-'), d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    var l = String(ate || '').split('-'), fim = new Date(Number(l[0]), Number(l[1]) - 1, Number(l[2]));
+    while (d <= fim) {
+      out.push(diaChave(d.getFullYear(), d.getMonth(), d.getDate()));
+      d.setDate(d.getDate() + 7);
+    }
+    return out;
+  }
+  function atualizarRepHint(f) {
+    var hint = f && f.querySelector('[data-rephint]');
+    if (!hint) return;
+    var dia = f.elements.data.value, marcado = f.elements.repSem && f.elements.repSem.checked, ate = f.elements.repAte ? f.elements.repAte.value : '';
+    var btS = f.querySelector('[data-repsave]'), btC = f.querySelector('[data-repclear]');
+    var serie = marcado && dia && ate && ate >= dia;
+    if (btS) btS.textContent = serie ? 'Salvar a série' : 'Salvar este dia';
+    if (btC) btC.textContent = serie ? 'Usar a lista geral na série' : 'Usar a lista geral neste dia';
+    if (!serie) { hint.hidden = true; hint.textContent = ''; return; }
+    var datas = datasSemanais(dia, ate);
+    if (datas.length > 104) { hint.hidden = false; hint.textContent = 'A repetição passa de 2 anos; escolha um fim mais perto.'; return; }
+    var c = cfgAtual();
+    var jaTem = datas.filter(function (d) { return c.grades[d]; });
+    var lista = datas.map(function (d) { return fdBr(d).slice(0, 5); }).join(', ');
+    hint.hidden = false;
+    hint.textContent = 'A grade vale em ' + datas.length + ' datas (toda ' + diaSemana(dia) + '): ' + lista + '.' + (jaTem.length ? ' Atenção: ' + (jaTem.length === 1 ? '1 delas já tem grade específica salva e será substituída.' : jaTem.length + ' delas já têm grade específica salva e serão substituídas.') : ' Nenhuma delas tem grade específica salva.');
+  }
   function diaSemana(iso) {
     var p = String(iso || '').split('-');
     var dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
@@ -707,7 +734,7 @@
   function painelCard() {
     var c = cfgAtual();
     queueMicrotask(carregarAviso);
-    return calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: cada visita precisa caber inteira sem cruzar outra reserva, do início ao fim real dela (pode encostar: uma termina 14:30, a outra começa 14:30). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">E-mail das solicitações</h3><p class=d>O e-mail abaixo recebe as solicitações. O remetente é o endereço que aparece como origem do aviso.</p><form id=logmail><label>E-mail que recebe as solicitações<input name=email type=email placeholder="supervisao@..."></label><label>Remetente<input name=de value="' + esc(REMETENTE) + '"></label><button class=btn type=submit>Salvar e-mail</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><button class=btn>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
+    return calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: cada visita precisa caber inteira sem cruzar outra reserva, do início ao fim real dela (pode encostar: uma termina 14:30, a outra começa 14:30). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">E-mail das solicitações</h3><p class=d>O e-mail abaixo recebe as solicitações. O remetente é o endereço que aparece como origem do aviso.</p><form id=logmail><label>E-mail que recebe as solicitações<input name=email type=email placeholder="supervisao@..."></label><label>Remetente<input name=de value="' + esc(REMETENTE) + '"></label><button class=btn type=submit>Salvar e-mail</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Com Repetir semanalmente e uma data em Até, a mesma grade vale para toda semana nesse dia da semana, da data escolhida até o fim. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><label class=chk><input type=checkbox name=repSem> Repetir semanalmente</label><label>Até<input name=repAte type=date></label><p class=mut data-rephint hidden></p><button class=btn data-repsave>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia data-repclear>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
   }
   function cfgBody(extra) {
     var c = cfgAtual();
@@ -1042,7 +1069,8 @@
   function onChange(e) {
     var f = e.target.closest && e.target.closest('form');
     if (!f) return;
-    if (f.id === 'logdia' && e.target.name === 'data') { desenhaDia(e.target.value); return; }
+    if (f.id === 'logdia' && e.target.name === 'data') { desenhaDia(e.target.value); atualizarRepHint(f); return; }
+    if (f.id === 'logdia' && (e.target.name === 'repSem' || e.target.name === 'repAte')) { atualizarRepHint(f); return; }
     if (e.target.name === 'data' && f.id === 'vpub') abrirDia(f);
     if (e.target.name === 'varios' || e.target.name === 'logmanual' || e.target.name === 'data' || e.target.name === 'transporte' || e.target.name === 'estendida' || e.target.name === 'contatoTipo') sync(f);
     if (f.id === 'vpub' && (e.target.name === 'transporte' || e.target.name === 'alunos' || e.target.name === 'estendida' || e.target.name === 'voltaLimite')) filtrarOnibus(f);
@@ -1095,11 +1123,30 @@
       if (!dia) return avisar('Escolha a data.');
       if (!hs.length) return avisar('Informe ao menos um horário neste dia.');
       var atual = cfgBody();
-      atual.grades[dia] = hs;
-      var fora = visitasDia(dia).filter(function (v) { return OCUPA[v.status] && hs.indexOf(v.hora) < 0; });
+      var datas = [dia];
+      if (f.elements.repSem && f.elements.repSem.checked) {
+        var ate = f.elements.repAte.value;
+        if (!ate) return avisar('Escolha até quando repetir.');
+        if (ate < dia) return avisar('A data final precisa ser igual ou depois da data escolhida.');
+        datas = datasSemanais(dia, ate);
+        if (datas.length > 104) return avisar('A repetição passa de 2 anos; escolha um fim mais perto.');
+        var c0 = cfgAtual();
+        var jaTem = datas.filter(function (d) { return c0.grades[d]; });
+        if (jaTem.length && API.ask) {
+          var okS = await API.ask(jaTem.length + ' das ' + datas.length + ' datas já têm grade específica salva e serão substituídas: ' + jaTem.map(function (d) { return fdBr(d); }).join(', ') + '. Continuar?');
+          if (!okS) return;
+        }
+      }
+      var foraTotal = 0;
+      datas.forEach(function (d) {
+        atual.grades[d] = hs;
+        foraTotal += visitasDia(d).filter(function (v) { return OCUPA[v.status] && hs.indexOf(v.hora) < 0; }).length;
+      });
       try {
         await gravarCfg(atual);
-        avisar(fora.length ? 'Grade do dia salva. ' + fora.length + ' visita(s) já reservada(s) ficaram fora da grade, até você mover o horário.' : 'Grade deste dia salva');
+        var msg = datas.length > 1 ? 'Grade salva em ' + datas.length + ' datas (toda ' + diaSemana(dia) + ', até ' + fdBr(f.elements.repAte.value) + ')' : 'Grade deste dia salva';
+        if (foraTotal) msg += '. ' + foraTotal + ' visita(s) já reservada(s) ficaram fora da grade, até você mover o horário.';
+        avisar(msg);
         desenhaDia(dia);
       } catch (err) { avisar('Não foi possível salvar a grade do dia.'); }
       return;
@@ -1177,8 +1224,25 @@
       var dia = diaF && diaF.elements.data.value;
       if (!dia) return avisar('Escolha a data.');
       var body = cfgBody();
-      delete body.grades[dia];
-      gravarCfg(body).then(function () { avisar('Este dia voltou a usar a lista geral'); desenhaDia(dia); }, function () { avisar('Não foi possível atualizar o dia.'); });
+      var datas = [dia];
+      if (diaF.elements.repSem && diaF.elements.repSem.checked) {
+        var ate = diaF.elements.repAte.value;
+        if (!ate) return avisar('Escolha até quando repetir.');
+        if (ate < dia) return avisar('A data final precisa ser igual ou depois da data escolhida.');
+        datas = datasSemanais(dia, ate);
+        if (datas.length > 104) return avisar('A repetição passa de 2 anos; escolha um fim mais perto.');
+      }
+      var c0 = cfgAtual();
+      var jaTem = datas.filter(function (d) { return c0.grades[d]; });
+      var seguir = function () {
+        datas.forEach(function (d) { delete body.grades[d]; });
+        gravarCfg(body).then(function () { avisar(datas.length > 1 ? datas.length + ' datas dessa semana voltaram a usar a lista geral' : 'Este dia voltou a usar a lista geral'); desenhaDia(dia); }, function () { avisar('Não foi possível atualizar o dia.'); });
+      };
+      if (datas.length > 1 && jaTem.length && API.ask) {
+        Promise.resolve(API.ask('Limpar a série remove a grade específica salva em ' + jaTem.length + ' de ' + datas.length + ' datas (' + jaTem.map(function (d) { return fdBr(d); }).join(', ') + '); todas voltam a usar a lista geral. Continuar?')).then(function (okL) { if (okL) seguir(); });
+        return;
+      }
+      seguir();
       return;
     }
     if (act === 'mover') { e.preventDefault(); mover(b.dataset.id); return; }
