@@ -27,7 +27,7 @@ assert.match(html,/<h2 class=vph>/);
 assert.match(js,/\.vpub \.vph\{text-align:center\}/);
 // Asterisco em todos, exceto Observações.
 assert.ok(/Observações da visita</.test(html) && !/Observações da visita \*</.test(html),'obs sem asterisco');
-for(const l of ['Escola ou grupo \\*','Transporte \\*','Data \\*','Nº de pessoas \\*','Responsável pelo grupo \\*','E-mail \\*']) assert.match(html,new RegExp(l),l);
+for(const l of ['Escola ou grupo \\*','Transporte \\*','Data \\*','Nº de pessoas \\*','Responsável pelo agendamento \\*','E-mail do responsável pelo agendamento \\*']) assert.match(html,new RegExp(l),l);
 
 // Bloqueio de dias (funções reais extraídas)
 const b0=js.indexOf('  function pascoaDom('), b1=js.indexOf('  function coletarPublico(',b0);
@@ -55,7 +55,7 @@ assert.equal(JSON.stringify(endsDe(fPainel)),JSON.stringify(['Rua A, 100']));
 // enviarPublico valida os novos obrigatórios e o dia bloqueado
 const v0=js.indexOf('  async function enviarPublico('), v1=js.indexOf('  function onChange(',v0);
 const fn=js.slice(v0,v1);
-for(const msg of ['Informe o número de pessoas','Informe a faixa etária','Informe o responsável pelo grupo','Se não houver, escreva 0','endereço completo de embarque: rua e número, bairro e CEP','bloqueioDiaPublico(d.data, d.transporte)']) assert.ok(fn.includes(msg),msg);
+for(const msg of ['Informe o número de pessoas','Informe a faixa etária','Informe o responsável pelo agendamento','Se não houver, escreva 0','endereço completo de embarque: rua e número, bairro e CEP','bloqueioDiaPublico(d.data, d.transporte)']) assert.ok(fn.includes(msg),msg);
 
 // onChange limpa data bloqueada
 assert.match(js,/if \(bl\) \{ avisar\(bl \+ ' Escolha outra data\.'\); f\.elements\.data\.value = ''; \}/);
