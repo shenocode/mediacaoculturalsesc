@@ -47,6 +47,8 @@ export type Visita = {
   busLivreHora: string;
   busLivreEndereco: string;
   logisticaPendente: boolean;
+  categoriaEvento?: "equipe" | "grupo";
+  bloqueiaGrupos?: boolean;
   estendida: boolean;
   extensaoPendente?: boolean;
   voltaLimite: string;
@@ -371,6 +373,8 @@ function visitaDe(id: string, d: Record<string, unknown>): Visita | null {
     busLivreHora: normHora(d.busLivreHora) || texto(d.busLivreHora, 5),
     busLivreEndereco: texto(d.busLivreEndereco, 180),
     logisticaPendente: d.logisticaPendente === true,
+    categoriaEvento: d.categoriaEvento === "equipe" ? "equipe" : "grupo",
+    bloqueiaGrupos: d.bloqueiaGrupos !== false,
     estendida: d.estendida === true,
     extensaoPendente: d.extensaoPendente === true,
     voltaLimite: normHora(d.voltaLimite) || "",
@@ -387,6 +391,7 @@ function ocupa(v: Visita) {
  * 14:30, a outra começa 14:30). Vale para ônibus e transporte próprio. */
 export function ocupaHorario(v: Visita, hora: string, durPadrao: number) {
   if (!ocupa(v)) return false;
+  if (v.categoriaEvento === "equipe" && v.bloqueiaGrupos === false) return false;
   const slot = toMin(hora);
   const ini = toMin(v.hora);
   if (slot == null || ini == null) return false;
@@ -910,9 +915,12 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   const dia = texto(body.data, 10);
   if (dia && !DIA.test(dia)) return json({ error: "Informe a data." }, 400);
 
-  const { data: cfgRow } = await admin.from("docs").select("data").eq("path", "config").eq("id", "logistica").maybeSingle();
+  const { data: cfgRow, error: erroConfig } = await admin.from("docs").select("data").eq("path", "config").eq("id", "logistica").maybeSingle();
   const cfg = cfgDe((cfgRow?.data || null) as Record<string, unknown> | null);
-  const { data: rows } = await admin.from("docs").select("id,data").eq("path", "agendamentos").limit(5000);
+  const { data: rows, error: erroAgenda } = await admin.from("docs").select("id,data").eq("path", "agendamentos").limit(5000);
+  if (erroConfig || erroAgenda || !Array.isArray(rows)) {
+    return json({ error: "A agenda está indisponível agora. Não foi possível conferir os horários." }, 503);
+  }
   const visitas = (rows || []).map((row) => visitaDe(String(row.id), (row.data || {}) as Record<string, unknown>)).filter((v): v is Visita => !!v);
 
   let key = "";

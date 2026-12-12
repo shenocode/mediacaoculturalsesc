@@ -10,5 +10,7 @@ window.PAINEL_CONFIG = {
   UPLOAD_GALERIA_BLOQUEADO: false,
   // Enquanto as regras de horário são definidas: true = a supervisão salva a visita no horário escolhido,
   // sem bloqueio do cálculo do ônibus. Para voltar ao bloqueio, troque por false.
-  AGENDAMENTO_HORARIO_LIVRE: true
+  AGENDAMENTO_HORARIO_LIVRE: true,
+  // Ligue só depois da RPC de calendário e do patch isolado de disponibilidade.
+  EVENTOS_EQUIPE_ATIVOS: false
 };
