@@ -8,6 +8,7 @@
   var timers = new WeakMap();
   var mesCal = new Date();
   var visaoDetalhe = false;
+  var soOnibus = false;
   var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i;
   var REMETENTE = 'Mediação Cultural Sesc <onboarding@resend.dev>';
   mesCal.setDate(1);
@@ -592,10 +593,47 @@
     var p = String(iso || '').split('-');
     return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : (iso || '');
   }
+  function datasSemanais(dia, ate) {
+    var out = [];
+    var p = String(dia || '').split('-'), d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    var l = String(ate || '').split('-'), fim = new Date(Number(l[0]), Number(l[1]) - 1, Number(l[2]));
+    while (d <= fim) {
+      out.push(diaChave(d.getFullYear(), d.getMonth(), d.getDate()));
+      d.setDate(d.getDate() + 7);
+    }
+    return out;
+  }
+  function atualizarRepHint(f) {
+    var hint = f && f.querySelector('[data-rephint]');
+    if (!hint) return;
+    var dia = f.elements.data.value, marcado = f.elements.repSem && f.elements.repSem.checked, ate = f.elements.repAte ? f.elements.repAte.value : '';
+    var btS = f.querySelector('[data-repsave]'), btC = f.querySelector('[data-repclear]');
+    var serie = marcado && dia && ate && ate >= dia;
+    if (btS) btS.textContent = serie ? 'Salvar a série' : 'Salvar este dia';
+    if (btC) btC.textContent = serie ? 'Usar a lista geral na série' : 'Usar a lista geral neste dia';
+    if (!serie) { hint.hidden = true; hint.textContent = ''; return; }
+    var datas = datasSemanais(dia, ate);
+    if (datas.length > 104) { hint.hidden = false; hint.textContent = 'A repetição passa de 2 anos; escolha um fim mais perto.'; return; }
+    var c = cfgAtual();
+    var jaTem = datas.filter(function (d) { return c.grades[d]; });
+    var lista = datas.map(function (d) { return fdBr(d).slice(0, 5); }).join(', ');
+    hint.hidden = false;
+    hint.textContent = 'A grade vale em ' + datas.length + ' datas (toda ' + diaSemana(dia) + '): ' + lista + '.' + (jaTem.length ? ' Atenção: ' + (jaTem.length === 1 ? '1 delas já tem grade específica salva e será substituída.' : jaTem.length + ' delas já têm grade específica salva e serão substituídas.') : ' Nenhuma delas tem grade específica salva.');
+  }
   function diaSemana(iso) {
     var p = String(iso || '').split('-');
     var dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
     return SEMANA[dt.getDay()] || '';
+  }
+  // Cor de status nos cartões do calendário, na visão detalhada e na busca.
+  // Confirmado e A conferir são legados: herdam as cores de Agendado e Solicitado.
+  function corStatus(s) {
+    switch (s) {
+      case 'Solicitado': case 'A conferir': return ['#fff3cd', '#8a5a00', '#e0a800', true];
+      case 'Realizado': return ['#e8e8ef', '#4a4b63', '#c9c9d9', false];
+      case 'Cancelado': return ['#f6e4e4', '#7a3030', '#e4c4c4', false];
+      default: return ['#d7f3ea', '#0c6b5a', '#9ed9c8', false];
+    }
   }
   function ehOnibus(v) {
     return String(v && v.transporte || '').trim() === 'Ônibus do Sesc';
@@ -619,7 +657,9 @@
     });
   }
   function gradeHtml(visitas) {
-    if (!visitas.length) return '<p class=mut>Não há visitas neste mês.</p>';
+    if (soOnibus) visitas = visitas.filter(ehOnibus);
+    if (!visitas.length) return '<p class=mut>' + (soOnibus ? 'Não há visitas com ônibus do Sesc neste mês.' : 'Não há visitas neste mês.') + '</p>';
+    var conflitos = soOnibus ? conflitosOnibus(visitas) : {};
     var porDia = {};
     visitas.forEach(function (v) { (porDia[v.data] = porDia[v.data] || []).push(v); });
     var mesNome = mesCal.toLocaleDateString('pt-BR', { month: 'long' });
@@ -629,7 +669,7 @@
       var qtd = lista.filter(ehOnibus).length;
       lista.forEach(function (v, i) {
         var bus = ehOnibus(v);
-        rows += '<tr' + (bus ? ' class=bus' : '') + '>';
+        rows += '<tr class="logrow' + (bus ? ' bus' : '') + '" data-bk="' + esc(v.id) + '" title="Abrir a ficha deste agendamento">';
         if (first) { rows += '<td class=mes rowspan="' + visitas.length + '">' + esc(mesNome) + '</td>'; first = false; }
         if (i === 0) {
           rows += '<td class=dia rowspan="' + lista.length + '"><b>' + esc(diaSemana(dia)) + '</b><br>' + esc(fdBr(dia)) + '</td>';
@@ -644,10 +684,86 @@
         rows += '<td>' + esc(v.resp || '—') + '</td>';
         rows += '<td>' + esc(v.contato || v.tel || '—') + '</td>';
         rows += '<td>' + esc(v.email || '—') + '</td>';
-        rows += '<td>' + esc(v.status || '') + '</td></tr>';
+        var cs = corStatus(v.status || 'Agendado');
+        rows += '<td><span class=sttag style="background:' + cs[0] + ';color:' + cs[1] + ';border:1.5px ' + (cs[3] ? 'dashed' : 'solid') + ' ' + cs[2] + '">' + esc(v.status || '') + '</span></td>';
+        if (soOnibus) rows += '<td>' + conferenciaHtml(v, conflitos[v.id]) + '</td>';
+        rows += '</tr>';
       });
     });
-    return '<div class=logscroll><table class=loggrade><thead><tr><th>Mês</th><th>Dia</th><th>Qtd ônibus</th><th>Horário de pegar</th><th>Passageiros</th><th>Visita no Sesc</th><th>Saída do Sesc</th><th>Instituição</th><th>Endereço</th><th>Contato</th><th>Telefone</th><th>E-mail</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table></div><p class=mut>Motorista, bairro, cidade, CEP e a distância ainda não fazem parte da ficha. A tabela mostra o que o agendamento já guarda. Clique no nome da instituição para abrir a ficha.</p>';
+    return '<div class=logscroll><table class=loggrade><thead><tr><th>Mês</th><th>Dia</th><th>Qtd ônibus</th><th>Horário de pegar</th><th>Passageiros</th><th>Visita no Sesc</th><th>Saída do Sesc</th><th>Instituição</th><th>Endereço</th><th>Contato</th><th>Telefone</th><th>E-mail</th><th>Status</th>' + (soOnibus ? '<th>Conferência</th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table></div><p class=mut>Motorista, bairro, cidade, CEP e a distância ainda não fazem parte da ficha. A tabela mostra o que o agendamento já guarda. Clique na linha, ou no nome da instituição, para abrir a ficha.</p>';
+  }
+  function conflitosOnibus(visitas) {
+    var out = {}, porDia = {};
+    visitas.forEach(function (v) { (porDia[v.data] = porDia[v.data] || []).push(v); });
+    Object.keys(porDia).forEach(function (dia) {
+      var lista = porDia[dia].slice().sort(function (a, b) {
+        return String(pegarDe(a) || a.embOrigem || a.hora || '').localeCompare(String(pegarDe(b) || b.embOrigem || b.hora || ''));
+      });
+      for (var i = 1; i < lista.length; i++) {
+        var pegar = pegarDe(lista[i]) || lista[i].embOrigem || '';
+        var saidaAnt = lista[i - 1].embSesc || '';
+        if (pegar && saidaAnt && pegar < saidaAnt) out[lista[i].id] = 'poss\u00edvel conflito: hor\u00e1rio de pegar antes da sa\u00edda do Sesc da visita anterior (o sistema trata todos como o mesmo \u00f4nibus)';
+      }
+    });
+    return out;
+  }
+  function conferenciaHtml(v, conflito) {
+    var faltas = [];
+    if (conflito) faltas.push(conflito);
+    if (!pegarDe(v) && !v.embOrigem) faltas.push('sem hor\u00e1rio de pegar');
+    if (!enderecoDe(v)) faltas.push('sem endere\u00e7o de embarque');
+    if (!v.embSesc) faltas.push('sem sa\u00edda do Sesc');
+    if (v.logisticaPendente) faltas.push('embarque a confirmar');
+    if (v.extensaoPendente) faltas.push('sa\u00edda da perman\u00eancia estendida a definir');
+    if (!faltas.length) return '<span class=confok>OK</span>';
+    return '<ul class=conffalta><li>' + faltas.map(esc).join('</li><li>') + '</li></ul>';
+  }
+  function gerarPdfItinerario() {
+    var visitas = visitasMes().filter(ehOnibus);
+    if (!visitas.length) return avisar('N\u00e3o h\u00e1 visitas com \u00f4nibus do Sesc neste m\u00eas.');
+    var nome = mesCal.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    var rows = '';
+    visitas.forEach(function (v) {
+      var embs = (Array.isArray(v.embarques) ? v.embarques : []).map(function (x) { return esc((x && x.hora ? x.hora + ' \u2014 ' : '') + (x && x.endereco || '')); }).filter(function (x) { return x.trim(); }).join('<br>');
+      if (!embs) embs = esc((v.embOrigem || '\u2014') + (enderecoDe(v) ? ' \u2014 ' + enderecoDe(v) : ''));
+      rows += '<tr><td><b>' + esc(diaSemana(v.data)) + '</b><br>' + esc(fdBr(v.data)) + '</td>'
+        + '<td>' + embs + '</td>'
+        + '<td>' + esc((v.hora || '\u2014') + (v.fim ? '\u2013' + v.fim : '')) + '</td>'
+        + '<td>' + esc(v.embSesc || '\u2014') + '</td>'
+        + '<td>' + esc(v.alunos != null && v.alunos !== '' ? String(v.alunos) : '\u2014') + '</td>'
+        + '<td>' + esc(v.escola || 'Grupo') + '</td>'
+        + '<td>' + esc(v.resp || '\u2014') + '<br>' + esc(v.contato || v.tel || '') + '</td>'
+        + '<td>' + esc(v.status || '') + '</td></tr>';
+    });
+    var hoje = new Date().toLocaleDateString('pt-BR');
+    var doc = '<!doctype html><html lang=pt-BR><head><meta charset=utf-8><title>Itiner\u00e1rio do \u00f4nibus \u2014 ' + esc(nome) + '</title>'
+      + '<style>'
+      + 'body{font-family:Arial,Helvetica,sans-serif;color:#1d1d1d;font-size:12.5pt;margin:0;padding:24px}'
+      + 'h1{font-size:19pt;margin:0 0 4px}'
+      + '.sub{font-size:12pt;color:#444;margin:0 0 18px}'
+      + 'table{border-collapse:collapse;width:100%;margin:0 0 20px}'
+      + 'th{background:#eee;text-align:left;font-size:11.5pt}'
+      + 'th,td{border:1px solid #999;padding:7px 9px;vertical-align:top;font-size:11.5pt;line-height:1.35}'
+      + 'h2{font-size:14pt;margin:0 0 8px}'
+      + 'ul{margin:0 0 16px;padding-left:22px}li{margin:0 0 6px;line-height:1.4}'
+      + '.foot{font-size:10.5pt;color:#555}'
+      + '@page{margin:14mm}'
+      + '</style></head><body>'
+      + '<h1>Itiner\u00e1rio do \u00f4nibus</h1>'
+      + '<p class=sub>Media\u00e7\u00e3o Cultural na exposi\u00e7\u00e3o Letras &amp; Filetes \u2014 Sesc Piracicaba \u00b7 ' + esc(nome) + '</p>'
+      + '<table><thead><tr><th>Dia</th><th>Embarque na origem</th><th>Visita no Sesc</th><th>Sa\u00edda do Sesc</th><th>Passageiros</th><th>Institui\u00e7\u00e3o</th><th>Contato</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      + '<h2>Orienta\u00e7\u00f5es</h2><ul>'
+      + '<li>Antes de cada data, a equipe confirma os dados do motorista (nome e telefone) e os endere\u00e7os de embarque.</li>'
+      + '<li>Ajustes de trajeto, hor\u00e1rio ou endere\u00e7o devem ser alinhados antes pelo e-mail <b>agendamentoexposicao.piracicaba@sescsp.org.br</b>.</li>'
+      + '</ul>'
+      + '<p class=foot>Gerado em ' + esc(hoje) + ' pelo painel de agendamentos.</p>'
+      + '</body></html>';
+    var w = window.open('', '_blank');
+    if (!w) return avisar('O navegador bloqueou a janela do PDF. Libere pop-ups para este site.');
+    w.document.write(doc);
+    w.document.close();
+    w.focus();
+    setTimeout(function () { w.print(); }, 300);
   }
   function calendarioHtml() {
     var y = mesCal.getFullYear(), m = mesCal.getMonth();
@@ -665,14 +781,15 @@
       var k = diaChave(y, m, d);
       var chips = visitas.filter(function (v) { return v.data === k; }).map(function (v) {
         var pedido = v.status === 'Solicitado', bus = ehOnibus(v);
-        return '<button type=button class="logchip ' + (pedido ? 'logsol' : 'logfeito') + (bus ? ' logbus' : '') + '" data-bk="' + esc(v.id) + '">' + (bus ? '<b>Com ônibus do Sesc</b>' : '') + esc((v.hora ? v.hora + ' ' : '') + (v.escola || 'Grupo')) + '</button>';
+        var cs = corStatus(v.status || 'Agendado');
+        return '<button type=button class="logchip" style="background:' + cs[0] + ';color:' + cs[1] + ';border:1.5px ' + (cs[3] ? 'dashed' : 'solid') + ' ' + cs[2] + '" data-bk="' + esc(v.id) + '">' + (bus ? '<b>Com ônibus do Sesc</b>' : '') + esc((v.hora ? v.hora + ' ' : '') + (v.escola || 'Grupo')) + '</button>';
       }).join('');
       cells += '<div class="cd' + (k === hoje ? ' today' : '') + '" data-agd="' + k + '" title="Clique para agendar neste dia"><b>' + d + '</b>' + chips + '</div>';
     }
     var corpo = visaoDetalhe
       ? gradeHtml(visitas)
       : '<div class=cw><div class=cg>' + ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map(function (x) { return '<div class=ch0>' + x + '</div>'; }).join('') + cells + '</div></div>';
-    return '<section class="card" id=logcal><h3>Calendário das solicitações</h3><p class=d>Clique num dia para abrir o agendamento já com essa data. Clique numa visita para abrir a ficha dela. O verde é visita com ônibus do Sesc. O tracejado é um pedido em análise (já reserva o horário). A cor clara é o que já está programado. A visão detalhada lista os dados do mês, no formato da planilha de ônibus.</p><div class=calbar><button type=button class="btn g" data-logact=cal-mes data-dir=-1>Mês anterior</button><b>' + esc(nome) + '</b><button type=button class="btn g" data-logact=cal-mes data-dir=1>Próximo mês</button><button type=button class="btn g" data-logact=cal-visao>' + (visaoDetalhe ? 'Voltar ao calendário' : 'Visão detalhada') + '</button><a class="btn g" href="' + esc(location.origin + '/grupos') + '" target=_blank rel=noopener>Ver formulário de agendamento</a><button type=button class="btn g" data-logact=copiar>Copiar link do formulário</button></div><p class=mut>' + sol + (sol === 1 ? ' solicitação' : ' solicitações') + ' · ' + marcadas + (marcadas === 1 ? ' já programada.' : ' já programadas.') + '</p>' + corpo + '</section>';
+    return '<section class="card" id=logcal><h3>Calendário das solicitações</h3><p class=d>Clique num dia para abrir o agendamento já com essa data. Clique numa visita para abrir a ficha dela. A cor mostra o status: âmbar tracejado é pedido em análise (já reserva o horário), verde é agendado, cinza é realizado e vermelho é cancelado. A etiqueta em destaque marca visita com ônibus do Sesc. A visão detalhada lista os dados do mês, no formato da planilha de ônibus.</p><div class=calbar><button type=button class="btn mn" data-logact=cal-mes data-dir=-1 aria-label="Mês anterior" title="Mês anterior">←</button><b>' + esc(nome) + '</b><button type=button class="btn mn" data-logact=cal-mes data-dir=1 aria-label="Próximo mês" title="Próximo mês">→</button><button type=button class="btn g" data-logact=cal-visao>' + (visaoDetalhe ? 'Voltar ao calendário' : 'Visão detalhada') + '</button>' + (visaoDetalhe ? '<button type=button class="btn g" data-logact=cal-onibus>' + (soOnibus ? 'Ver todas as visitas' : 'Ver itinerário do ônibus') + '</button><button type=button class="btn g" data-logact=cal-pdf>Gerar PDF do itinerário</button>' : '') + '<a class="btn g" href="' + esc(location.origin + '/grupos') + '" target=_blank rel=noopener>Ver formulário de agendamento</a><span class=sharewrap><button type=button class="btn g" data-logact=compartilhar aria-expanded=false>Compartilhar link do formulário</button><span class=sharemenu hidden><button type=button class="btn g" data-logact=copiar>Copiar link</button><a class="btn g" data-sharewa target=_blank rel=noopener href="https://wa.me/?text=' + encodeURIComponent('Agende a visita do seu grupo na exposição Letras & Filetes (Sesc Piracicaba): ' + location.origin + '/grupos') + '">Compartilhar pelo WhatsApp</a></span></span></div><p class=mut>' + sol + (sol === 1 ? ' solicitação' : ' solicitações') + ' · ' + marcadas + (marcadas === 1 ? ' já programada.' : ' já programadas.') + '</p>' + corpo + '</section>';
   }
   function pintarCal() {
     var box = document.getElementById('logcal');
@@ -707,7 +824,7 @@
   function painelCard() {
     var c = cfgAtual();
     queueMicrotask(carregarAviso);
-    return calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: cada visita precisa caber inteira sem cruzar outra reserva, do início ao fim real dela (pode encostar: uma termina 14:30, a outra começa 14:30). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">E-mail das solicitações</h3><p class=d>O e-mail abaixo recebe as solicitações. O remetente é o endereço que aparece como origem do aviso.</p><form id=logmail><label>E-mail que recebe as solicitações<input name=email type=email placeholder="supervisao@..."></label><label>Remetente<input name=de value="' + esc(REMETENTE) + '"></label><button class=btn type=submit>Salvar e-mail</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><button class=btn>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
+    return '<h2 class=logsec>Gestão dos agendamentos</h2>' + calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: cada visita precisa caber inteira sem cruzar outra reserva, do início ao fim real dela (pode encostar: uma termina 14:30, a outra começa 14:30). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">E-mail das solicitações</h3><p class=d>O e-mail abaixo recebe as solicitações. O remetente é o endereço que aparece como origem do aviso.</p><form id=logmail><label>E-mail que recebe as solicitações<input name=email type=email placeholder="supervisao@..."></label><label>Remetente<input name=de value="' + esc(REMETENTE) + '"></label><button class=btn type=submit>Salvar e-mail</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Com Repetir semanalmente e uma data em Até, a mesma grade vale para toda semana nesse dia da semana, da data escolhida até o fim. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><label class=chk><input type=checkbox name=repSem> Repetir semanalmente</label><label>Até<input name=repAte type=date></label><p class=mut data-rephint hidden></p><button class=btn data-repsave>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia data-repclear>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
   }
   function cfgBody(extra) {
     var c = cfgAtual();
@@ -1042,7 +1159,8 @@
   function onChange(e) {
     var f = e.target.closest && e.target.closest('form');
     if (!f) return;
-    if (f.id === 'logdia' && e.target.name === 'data') { desenhaDia(e.target.value); return; }
+    if (f.id === 'logdia' && e.target.name === 'data') { desenhaDia(e.target.value); atualizarRepHint(f); return; }
+    if (f.id === 'logdia' && (e.target.name === 'repSem' || e.target.name === 'repAte')) { atualizarRepHint(f); return; }
     if (e.target.name === 'data' && f.id === 'vpub') abrirDia(f);
     if (e.target.name === 'varios' || e.target.name === 'logmanual' || e.target.name === 'data' || e.target.name === 'transporte' || e.target.name === 'estendida' || e.target.name === 'contatoTipo') sync(f);
     if (f.id === 'vpub' && (e.target.name === 'transporte' || e.target.name === 'alunos' || e.target.name === 'estendida' || e.target.name === 'voltaLimite')) filtrarOnibus(f);
@@ -1095,11 +1213,30 @@
       if (!dia) return avisar('Escolha a data.');
       if (!hs.length) return avisar('Informe ao menos um horário neste dia.');
       var atual = cfgBody();
-      atual.grades[dia] = hs;
-      var fora = visitasDia(dia).filter(function (v) { return OCUPA[v.status] && hs.indexOf(v.hora) < 0; });
+      var datas = [dia];
+      if (f.elements.repSem && f.elements.repSem.checked) {
+        var ate = f.elements.repAte.value;
+        if (!ate) return avisar('Escolha até quando repetir.');
+        if (ate < dia) return avisar('A data final precisa ser igual ou depois da data escolhida.');
+        datas = datasSemanais(dia, ate);
+        if (datas.length > 104) return avisar('A repetição passa de 2 anos; escolha um fim mais perto.');
+        var c0 = cfgAtual();
+        var jaTem = datas.filter(function (d) { return c0.grades[d]; });
+        if (jaTem.length && API.ask) {
+          var okS = await API.ask(jaTem.length + ' das ' + datas.length + ' datas já têm grade específica salva e serão substituídas: ' + jaTem.map(function (d) { return fdBr(d); }).join(', ') + '. Continuar?');
+          if (!okS) return;
+        }
+      }
+      var foraTotal = 0;
+      datas.forEach(function (d) {
+        atual.grades[d] = hs;
+        foraTotal += visitasDia(d).filter(function (v) { return OCUPA[v.status] && hs.indexOf(v.hora) < 0; }).length;
+      });
       try {
         await gravarCfg(atual);
-        avisar(fora.length ? 'Grade do dia salva. ' + fora.length + ' visita(s) já reservada(s) ficaram fora da grade, até você mover o horário.' : 'Grade deste dia salva');
+        var msg = datas.length > 1 ? 'Grade salva em ' + datas.length + ' datas (toda ' + diaSemana(dia) + ', até ' + fdBr(f.elements.repAte.value) + ')' : 'Grade deste dia salva';
+        if (foraTotal) msg += '. ' + foraTotal + ' visita(s) já reservada(s) ficaram fora da grade, até você mover o horário.';
+        avisar(msg);
         desenhaDia(dia);
       } catch (err) { avisar('Não foi possível salvar a grade do dia.'); }
       return;
@@ -1150,6 +1287,12 @@
     if (!b) return;
     var act = b.dataset.logact;
     var f = b.closest('form');
+    if (act === 'compartilhar') {
+      e.preventDefault();
+      var menu = b.parentElement && b.parentElement.querySelector('.sharemenu');
+      if (menu) { menu.hidden = !menu.hidden; b.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true'); }
+      return;
+    }
     if (act === 'copiar') {
       var url = location.origin + '/grupos';
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { avisar('Link copiado'); }, function () { avisar(url); });
@@ -1177,8 +1320,25 @@
       var dia = diaF && diaF.elements.data.value;
       if (!dia) return avisar('Escolha a data.');
       var body = cfgBody();
-      delete body.grades[dia];
-      gravarCfg(body).then(function () { avisar('Este dia voltou a usar a lista geral'); desenhaDia(dia); }, function () { avisar('Não foi possível atualizar o dia.'); });
+      var datas = [dia];
+      if (diaF.elements.repSem && diaF.elements.repSem.checked) {
+        var ate = diaF.elements.repAte.value;
+        if (!ate) return avisar('Escolha até quando repetir.');
+        if (ate < dia) return avisar('A data final precisa ser igual ou depois da data escolhida.');
+        datas = datasSemanais(dia, ate);
+        if (datas.length > 104) return avisar('A repetição passa de 2 anos; escolha um fim mais perto.');
+      }
+      var c0 = cfgAtual();
+      var jaTem = datas.filter(function (d) { return c0.grades[d]; });
+      var seguir = function () {
+        datas.forEach(function (d) { delete body.grades[d]; });
+        gravarCfg(body).then(function () { avisar(datas.length > 1 ? datas.length + ' datas dessa semana voltaram a usar a lista geral' : 'Este dia voltou a usar a lista geral'); desenhaDia(dia); }, function () { avisar('Não foi possível atualizar o dia.'); });
+      };
+      if (datas.length > 1 && jaTem.length && API.ask) {
+        Promise.resolve(API.ask('Limpar a série remove a grade específica salva em ' + jaTem.length + ' de ' + datas.length + ' datas (' + jaTem.map(function (d) { return fdBr(d); }).join(', ') + '); todas voltam a usar a lista geral. Continuar?')).then(function (okL) { if (okL) seguir(); });
+        return;
+      }
+      seguir();
       return;
     }
     if (act === 'mover') { e.preventDefault(); mover(b.dataset.id); return; }
@@ -1194,6 +1354,13 @@
       pintarCal();
       return;
     }
+    if (act === 'cal-onibus') {
+      e.preventDefault();
+      soOnibus = !soOnibus;
+      pintarCal();
+      return;
+    }
+    if (act === 'cal-pdf') { e.preventDefault(); gerarPdfItinerario(); return; }
     if (act === 'privacidade') { e.preventDefault(); abrirPrivacidade(); return; }
     if (act === 'fechar-privacidade') {
       e.preventDefault();
@@ -1217,7 +1384,7 @@
   if (!document.getElementById('log-css')) {
     var s = document.createElement('style');
     s.id = 'log-css';
-    s.textContent = '#logcal .calbar a.btn{text-decoration:none;color:#fff}.medw input[type=time][readonly]{background:#f4f1e8}.vpub{max-width:760px;margin:0 auto}#vpub .vfoot{grid-column:1/-1;display:grid;grid-template-columns:auto auto;grid-template-areas:"consent consent" "privacy submit";justify-content:space-between;align-items:center;gap:12px 16px;margin-top:2px;padding-top:12px;border-top:1.5px solid #ead9a4}#vpub .vfoot .chk{grid-area:consent;align-items:flex-start;gap:10px;margin:0;font-size:14.5px;font-weight:700;line-height:1.4}#vpub .vfoot .chk input{width:18px;height:18px;min-width:18px;margin:2px 0 0;padding:0;flex:none;accent-color:#2d2e5f}#vpub .vfoot .btn{align-self:center;width:auto;margin:0;white-space:nowrap}#vpub .vfoot [data-logact=privacidade]{grid-area:privacy;justify-self:start}#vpub .vfoot [type=submit]{grid-area:submit;justify-self:end}@media(max-width:700px){#vpub .vfoot{grid-template-columns:1fr;grid-template-areas:"consent" "privacy" "submit"}#vpub .vfoot .btn{width:100%;white-space:normal;justify-self:stretch}}.vpub h2{font-family:Bevan,Georgia,serif;font-weight:400;color:#2d2e5f;font-size:1.6rem}[data-logmsg]{white-space:pre-wrap}.endrow{display:flex;gap:8px;align-items:end}.endrow label{flex:1}.endrow .btn{flex:none}.logmap{margin-top:8px;border:1.5px solid #d4d4e0;border-radius:10px;overflow:hidden;background:#eef0f6}.logmap iframe{display:block;width:100%;height:220px;border:0}#logvisitas .it{align-items:end}#logcal .cg{min-width:0}#logcal .logchip{display:block;width:100%;margin-top:2px;padding:1px 4px;border-radius:4px;font:700 11px Nunito,sans-serif;line-height:1.2;text-align:left;white-space:normal;cursor:pointer}#logcal .logsol{background:#fff;color:#8a5a00;border:1.5px dashed #c48a12}#logcal .logfeito{background:#f6e4e4;color:#7a3030;border:1.5px solid #e4c4c4}#logcal .logchip.logbus{background:#d7f3ea;color:#0c6b5a;border:1.5px solid #9ed9c8;display:flex;flex-direction:column;align-items:flex-start;gap:1px;white-space:normal;text-align:left}#logcal .logchip.logbus.logsol{border-style:dashed}#logcal .logchip b{font-size:9px;letter-spacing:.02em;text-transform:uppercase}#logcal .logscroll{overflow:auto;max-width:100%;max-height:min(78vh,calc(100dvh - 7rem));overscroll-behavior:contain}#logcal .loggrade{border-collapse:separate;border-spacing:0;border-left:1px solid #ead9a4;min-width:1100px;font-size:12.5px}#logcal .loggrade th{position:sticky;top:0;z-index:3;background:#2d2e5f;color:#fff;font-weight:700;text-align:left;padding:6px 8px;white-space:nowrap;box-shadow:0 1px 0 #2d2e5f}#logcal .loggrade th:first-child{box-shadow:-1px 0 0 #2d2e5f,0 1px 0 #2d2e5f}#logcal .loggrade td{border-right:1px solid #ead9a4;border-bottom:1px solid #ead9a4;padding:6px 8px;vertical-align:top;background:#fff}#logcal .loggrade tbody tr:first-child td{border-top:1px solid #ead9a4}#logcal .loggrade td.mes{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:800;text-align:center;background:#f6e4e4;letter-spacing:.04em}#logcal .loggrade tr.bus td{background:#e5f6f0}#logcal .loggrade td.qtd{text-align:center;font-weight:800}#logcal .loglink{background:none;border:0;padding:0;color:#2d2e5f;font-weight:800;text-decoration:underline;cursor:pointer;font:inherit;text-align:left}#logcal .bustit{display:block;font-size:10px;font-weight:800;color:#0c6b5a;margin-top:2px}#logcal .loggrade tr.bus td.mes{background:#f6e4e4;color:#2d2e5f}html.sovis nav,html.sovis #authbtn,html.sovis .vsel{display:none!important}html.sovis [data-hhome]{cursor:default}#logdev>summary{display:block;cursor:pointer;background:#2d2e5f;color:#fff;border-radius:10px;padding:10px 14px;list-style:none;font-weight:800}#logdev>summary::-webkit-details-marker{display:none}#logdev>summary::before{content:"▸ "}#logdev[open]>summary::before{content:"▾ "}#logdev[open]>summary{margin-bottom:12px}#logdev:not([open])>:not(summary){display:none}#logmail{grid-template-columns:1fr}#logmail .btn{justify-self:start;width:auto}h2.logsec{margin:8px 2px 12px;font-size:1.55rem;line-height:1.2}.vconf{display:block;border:2.5px solid #2d2e5f;border-left:10px solid #ebb819;border-radius:12px;background:#fff;padding:12px 16px;margin:12px 0}.vconf-l{display:block;font:800 12px Nunito,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#c4301b;margin-bottom:4px}.vconf-t{display:block;font:800 1.35rem Nunito,sans-serif;color:#2d2e5f;line-height:1.25}.vconf-s{display:block;font:700 .95rem Nunito,sans-serif;color:#4a4b63;margin-top:4px}.logcomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.btn.vcomp{width:100%;font-size:1.1rem;padding:14px 18px}.vbus{display:grid;gap:8px;margin-top:6px}.vbus-r{display:flex;gap:12px;align-items:baseline}.vbus-t{font:800 1.2rem Nunito,sans-serif;color:#2d2e5f;min-width:62px;flex:none}';
+    s.textContent = '#logcal .calbar a.btn{text-decoration:none;color:#fff}#logcal .calbar .btn.mn{background:#c4301b;color:#fff;font-size:15px;padding:8px 14px}#logcal .sharewrap{display:contents}#logcal .calbar{flex-wrap:wrap}#logcal .sharemenu[hidden]{display:none}#logcal .sharemenu{display:grid;gap:6px;background:#fff;border:1.5px solid #ead9a4;border-radius:10px;padding:8px;box-shadow:0 4px 14px rgba(0,0,0,.18);flex-basis:100%;order:9;margin:2px 0}.medw input[type=time][readonly]{background:#f4f1e8}.vpub{max-width:760px;margin:0 auto}#vpub .vfoot{grid-column:1/-1;display:grid;grid-template-columns:auto auto;grid-template-areas:"consent consent" "privacy submit";justify-content:space-between;align-items:center;gap:12px 16px;margin-top:2px;padding-top:12px;border-top:1.5px solid #ead9a4}#vpub .vfoot .chk{grid-area:consent;align-items:flex-start;gap:10px;margin:0;font-size:14.5px;font-weight:700;line-height:1.4}#vpub .vfoot .chk input{width:18px;height:18px;min-width:18px;margin:2px 0 0;padding:0;flex:none;accent-color:#2d2e5f}#vpub .vfoot .btn{align-self:center;width:auto;margin:0;white-space:nowrap}#vpub .vfoot [data-logact=privacidade]{grid-area:privacy;justify-self:start}#vpub .vfoot [type=submit]{grid-area:submit;justify-self:end}@media(max-width:700px){#vpub .vfoot{grid-template-columns:1fr;grid-template-areas:"consent" "privacy" "submit"}#vpub .vfoot .btn{width:100%;white-space:normal;justify-self:stretch}}.vpub h2{font-family:Bevan,Georgia,serif;font-weight:400;color:#2d2e5f;font-size:1.6rem}[data-logmsg]{white-space:pre-wrap}.endrow{display:flex;gap:8px;align-items:end}.endrow label{flex:1}.endrow .btn{flex:none}.logmap{margin-top:8px;border:1.5px solid #d4d4e0;border-radius:10px;overflow:hidden;background:#eef0f6}.logmap iframe{display:block;width:100%;height:220px;border:0}#logvisitas .it{align-items:end}#logcal .cg{min-width:0}#logcal .logchip{display:block;width:100%;margin-top:2px;padding:1px 4px;border-radius:4px;font:700 11px Nunito,sans-serif;line-height:1.2;text-align:left;white-space:normal;cursor:pointer}#logcal .logsol{background:#fff;color:#8a5a00;border:1.5px dashed #c48a12}#logcal .logfeito{background:#f6e4e4;color:#7a3030;border:1.5px solid #e4c4c4}#logcal .logchip.logbus{background:#d7f3ea;color:#0c6b5a;border:1.5px solid #9ed9c8;display:flex;flex-direction:column;align-items:flex-start;gap:1px;white-space:normal;text-align:left}#logcal .logchip.logbus.logsol{border-style:dashed}#logcal .logchip b{display:block;font-size:9px;letter-spacing:.02em;text-transform:uppercase}#logcal .logscroll{overflow:auto;max-width:100%;max-height:min(78vh,calc(100dvh - 7rem));overscroll-behavior:contain}#logcal .loggrade{border-collapse:separate;border-spacing:0;border-left:1px solid #ead9a4;min-width:1100px;font-size:12.5px}#logcal .loggrade th{position:sticky;top:0;z-index:3;background:#2d2e5f;color:#fff;font-weight:700;text-align:left;padding:6px 8px;white-space:nowrap;box-shadow:0 1px 0 #2d2e5f}#logcal .loggrade th:first-child{box-shadow:-1px 0 0 #2d2e5f,0 1px 0 #2d2e5f}#logcal .loggrade td{border-right:1px solid #ead9a4;border-bottom:1px solid #ead9a4;padding:6px 8px;vertical-align:top;background:#fff}#logcal .loggrade tbody tr:first-child td{border-top:1px solid #ead9a4}#logcal .loggrade tbody tr.logrow{cursor:pointer}#logcal .loggrade tbody tr.logrow:hover td{background:#fdf1d0}#logcal .loggrade td.mes{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:800;text-align:center;background:#f6e4e4;letter-spacing:.04em}#logcal .loggrade tr.bus td{background:#e5f6f0}#logcal .loggrade td.qtd{text-align:center;font-weight:800}#logcal .sttag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:800}#logcal .loglink{background:none;border:0;padding:0;color:#2d2e5f;font-weight:800;text-decoration:underline;cursor:pointer;font:inherit;text-align:left}#logcal .bustit{display:block;font-size:10px;font-weight:800;color:#0c6b5a;margin-top:2px}#logcal .loggrade tr.bus td.mes{background:#f6e4e4;color:#2d2e5f}html.sovis nav,html.sovis #authbtn,html.sovis .vsel{display:none!important}html.sovis [data-hhome]{cursor:default}#logdev>summary{display:block;cursor:pointer;background:#2d2e5f;color:#fff;border-radius:10px;padding:10px 14px;list-style:none;font-weight:800}#logdev>summary::-webkit-details-marker{display:none}#logdev>summary::before{content:"▸ "}#logdev[open]>summary::before{content:"▾ "}#logdev[open]>summary{margin-bottom:12px}#logdev:not([open])>:not(summary){display:none}#logmail{grid-template-columns:1fr}#logmail .btn{justify-self:start;width:auto}h2.logsec{margin:8px 2px 12px;font-size:1.55rem;line-height:1.2}.vconf{display:block;border:2.5px solid #2d2e5f;border-left:10px solid #ebb819;border-radius:12px;background:#fff;padding:12px 16px;margin:12px 0}.vconf-l{display:block;font:800 12px Nunito,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#c4301b;margin-bottom:4px}.vconf-t{display:block;font:800 1.35rem Nunito,sans-serif;color:#2d2e5f;line-height:1.25}.vconf-s{display:block;font:700 .95rem Nunito,sans-serif;color:#4a4b63;margin-top:4px}.logcomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.btn.vcomp{width:100%;font-size:1.1rem;padding:14px 18px}.vbus{display:grid;gap:8px;margin-top:6px}.vbus-r{display:flex;gap:12px;align-items:baseline}.vbus-t{font:800 1.2rem Nunito,sans-serif;color:#2d2e5f;min-width:62px;flex:none}#logcal .confok{color:#0c6b5a;font-weight:800}#logcal .conffalta{margin:0;padding-left:16px;color:#9a3d12;font-weight:700;font-size:12px}#logcal .conffalta li{margin:0 0 2px}';
     document.head.appendChild(s);
   }
 
