@@ -47,7 +47,7 @@ for(const path of ['agendsup','notas','inscricoes','ideias']) assert.deepEqual(a
 assert.equal((await rows('obras')).length,1);
 assert.deepEqual((await db.query('select * from public.user_docs')).rows,[]);
 await db.query(`insert into public.docs values ('agendamentos','nova','{"status":"Agendado"}',now())`);
-for(const state of ['Confirmado','Cancelado']) assert.equal((await db.query("update public.docs set data=jsonb_set(data,'{status}',to_jsonb($1::text)) where path='agendamentos' and id='nova' returning id",[state])).rows.length,1);
+for(const state of ['Realizado','Cancelado']) assert.equal((await db.query("update public.docs set data=jsonb_set(data,'{status}',to_jsonb($1::text)) where path='agendamentos' and id='nova' returning id",[state])).rows.length,1);
 assert.equal((await db.query("delete from public.docs where path='agendamentos' and id='nova' returning id")).rows.length,1);
 assert.equal((await db.query("update public.docs set data='{}' where path='agendamentos' and id='legado' returning id")).rows.length,0);
 assert.equal((await db.query("delete from public.docs where path='obras' returning id")).rows.length,0);

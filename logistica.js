@@ -2,6 +2,8 @@
 (function () {
   'use strict';
   var HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+  // Confirmado e A conferir não são mais oferecidos nas telas; registros ainda não
+  // remapeados pela migração 17 continuam visíveis e bloqueando o horário.
   var OCUPA = { Solicitado: 1, Agendado: 1, Confirmado: 1, Realizado: 1, 'A conferir': 1 };
   var TIPOS = ['Particular', 'Escola Estadual', 'Escola Municipal', 'ONG', 'Universidade', 'Empresa', 'Sesc / funcionários', 'Outros'];
   var API = {};
@@ -503,7 +505,7 @@
         String(antes.alunos || '') === String(d.alunos || '') &&
         JSON.stringify((antes.enderecos || []).map(function (x) { return String(x).trim(); }).filter(Boolean)) === JSON.stringify(ends) &&
         !!antes.estendida === est &&
-        !(est && d.status === 'Confirmado' && (antes.extensaoPendente || !antes.embSesc)) &&
+        !(est && d.status === 'Agendado' && (antes.extensaoPendente || !antes.embSesc)) &&
         (!est || (String(antes.embSesc || '') === String(f.elements.embSesc ? f.elements.embSesc.value : '') &&
           String(antes.voltaLimite || '') === d.voltaLimite)) &&
         (antes.embOrigem || antes.logisticaPendente)) {
@@ -527,7 +529,7 @@
     pintar(f, r, d.hora);
     if (est && (r.voltaMin == null || (f.elements.embSesc.value && (!r.ok || r.pendente)))) return r.motivo || 'Não foi possível confirmar essa saída do Sesc.';
     if (est && !r.ok && !r.pendente) return r.motivo || 'O ônibus não chega a tempo neste horário.';
-    if (est && d.status === 'Confirmado' && (r.pendente || r.extensaoPendente)) return 'Defina a saída do Sesc antes de confirmar a visita estendida.';
+    if (est && d.status === 'Agendado' && (r.pendente || r.extensaoPendente)) return 'Defina a saída do Sesc antes de agendar a visita estendida.';
     var reserva = OCUPA[d.status || 'Agendado'];
     if (r.pendente) {
       if (est) {
@@ -691,6 +693,25 @@
     hold.innerHTML = '<div class=mc style="display:block;padding:16px;max-width:640px"><button type=button class=mx data-logact=fechar-privacidade aria-label="Fechar">✕</button>' + textoPrivacidade() + '<p><button type=button class="btn g" data-logact=fechar-privacidade>Fechar</button></p></div>';
     document.body.appendChild(hold);
   }
+  async function carregarAvisoInterno() {
+    var box = document.getElementById('logaviso');
+    if (!box) return;
+    var msg = box.querySelector('[data-avisomsg]'), lista = box.querySelector('[data-avisolista]');
+    // Nunca mostra rascunho ou padrão como se fosse a configuração atual.
+    if (!window.painelAvisoInternoConsulta) { msg.textContent = 'A consulta da configuração ainda não está disponível aqui.'; return; }
+    try {
+      var r = await window.painelAvisoInternoConsulta();
+      if (!box.isConnected) return;
+      if (!r || !r.para || !r.cc) { msg.textContent = 'A consulta da configuração ainda não está disponível aqui.'; return; }
+      box.querySelector('[data-avisode]').textContent = r.de || '(remetente padrão)';
+      box.querySelector('[data-avisopara]').textContent = r.para;
+      box.querySelector('[data-avisocc]').textContent = r.cc;
+      msg.hidden = true;
+      lista.hidden = false;
+    } catch (e) {
+      if (box.isConnected) msg.textContent = 'A consulta da configuração ainda não está disponível aqui.';
+    }
+  }
   async function carregarAviso() {
     var f = document.getElementById('logmail');
     if (!f || !window.painelAvisoVisita || f.dataset.user === '1') return;
@@ -698,16 +719,19 @@
       var r = await window.painelAvisoVisita();
       if (!f.isConnected || f.dataset.user === '1') return;
       if (document.activeElement !== f.email) f.email.value = r && r.email || '';
+      // Mostra o remetente realmente salvo: salvar só o e-mail não pode
+      // sobrescrever um remetente já configurado com o padrão de teste.
+      if (f.de && document.activeElement !== f.de && r && r.de) f.de.value = r.de;
       if (document.activeElement !== f.de) f.de.value = r && r.de || REMETENTE;
     } catch (e) {}
   }
   function areaDev() {
-    return '<section class="card" id=logdevwrap><details id=logdev><summary>Área do desenvolvedor</summary><h3>Ativar o mapa</h3><p class=d>A conta do trajeto usa o Google, com Geocoding API e Distance Matrix API. A chave fica guardada no banco e o site não mostra de novo. Sem a chave, a instituição envia a solicitação e a supervisão completa o embarque.</p><p><a href="https://console.cloud.google.com/google/maps-apis/start" target=_blank rel=noopener>Abrir as APIs de mapa do Google</a></p><form id=logkey><label>Chave do mapa<input name=chave type=password autocomplete=off placeholder="Cole a chave aqui"></label><button class="btn g" type=submit>Salvar chave do mapa</button></form><h3 style="margin-top:16px">Chave do Resend</h3><p class=d>Cole a chave do Resend. O remetente de teste, onboarding@resend.dev, só entrega no e-mail da conta que criou a chave. Para a escola receber o aviso da solicitação, verifique um domínio no Resend e troque o remetente acima. A chave fica guardada no banco e o site não mostra de novo.</p><form id=logresend><label>Chave do Resend<input name=chave type=password autocomplete=off placeholder="Cole a chave aqui"></label><button class="btn g" type=submit>Salvar chave do Resend</button></form></details></section>';
+    return '<section class="card" id=logdevwrap><details id=logdev><summary>Área do desenvolvedor</summary><h3>Ativar o mapa</h3><p class=d>A conta do trajeto usa o Google, com Geocoding API e Distance Matrix API. A chave fica guardada no banco e o site não mostra de novo. Sem a chave, a instituição envia a solicitação e a supervisão completa o embarque.</p><p><a href="https://console.cloud.google.com/google/maps-apis/start" target=_blank rel=noopener>Abrir as APIs de mapa do Google</a></p><form id=logkey><label>Chave do mapa<input name=chave type=password autocomplete=off placeholder="Cole a chave aqui"></label><button class="btn g" type=submit>Salvar chave do mapa</button></form><h3 style="margin-top:16px">Chave do Resend</h3><p class=d>Cole a chave do Resend. O remetente de teste, onboarding@resend.dev, só entrega no e-mail da conta que criou a chave. Para a escola receber o aviso da solicitação, verifique um domínio no Resend e troque o remetente acima. A chave fica guardada no banco e o site não mostra de novo.</p><form id=logresend><label>Chave do Resend<input name=chave type=password autocomplete=off placeholder="Cole a chave aqui"></label><button class="btn g" type=submit>Salvar chave do Resend</button></form><h3 style="margin-top:16px">E-mail das solicitações</h3><p class=d>Estes dados aparecem nos e-mails enviados à escola: o remetente é a origem da mensagem e o e-mail abaixo é o contato para respostas e devolução de documentos. Se o aviso interno de novas solicitações (caixa do Sesc, com cópia no Gmail) for desativado, esse aviso volta a chegar no e-mail abaixo.</p><form id=logmail><label>E-mail de contato nos envios à escola<input name=email type=email placeholder="supervisao@..."></label><label>Remetente<input name=de value="' + esc(REMETENTE) + '"></label><button class=btn type=submit>Salvar e-mail</button></form><h3 style="margin-top:16px">Aviso interno de novas solicitações</h3><p class=d>Para onde o aviso vai hoje. Só consulta; a troca de destinatários é feita na configuração do aviso, não nesta tela.</p><div id=logaviso><p class=mut data-avisomsg>Consultando a configuração atual…</p><p class=mut data-avisolista hidden><b>De:</b> <span data-avisode></span><br><b>Para:</b> <span data-avisopara></span><br><b>Cc:</b> <span data-avisocc></span></p></div><section ><h3>Ler documentos da gestão</h3><p class=d>Envie a foto da tabela do outro calendário e as folhas com o detalhe de cada visita. O painel lê as imagens e preenche os agendamentos com status <b>Solicitado</b>: o horário já fica reservado e o pedido aparece no calendário desta área como solicitação em análise. O Calendário da equipe só mostra a visita depois que você abre cada um em Editar, corrige o que precisar e muda o status para Agendado. Para encontrá-los, busque por solicitado.</p><form id=agdoc><label>Fotos ou PDF da tabela e das folhas<input name=docs type=file accept="image/*,application/pdf" multiple></label><button class=btn type=submit>Ler e incluir no calendário</button><p class=mut id=agdocm></p></form><details id=agkeybox><summary>Ativar a leitura (só na primeira vez)</summary><p class=d>A leitura das fotos usa o Google. Abra o link, crie uma chave grátis e cole aqui. Ela fica guardada no banco; o site não mostra de novo.</p><p><a href="https://aistudio.google.com/apikey" target=_blank rel=noopener>Criar chave grátis no Google AI Studio</a></p><form id=agkey><label>Chave<input name=chave type=password autocomplete=off placeholder="Cole a chave aqui"></label><button class="btn g" type=submit>Salvar chave</button></form></details></section></details></section>';
   }
   function painelCard() {
     var c = cfgAtual();
     queueMicrotask(carregarAviso);
-    return calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: cada visita precisa caber inteira sem cruzar outra reserva, do início ao fim real dela (pode encostar: uma termina 14:30, a outra começa 14:30). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">E-mail das solicitações</h3><p class=d>O e-mail abaixo recebe as solicitações. O remetente é o endereço que aparece como origem do aviso.</p><form id=logmail><label>E-mail que recebe as solicitações<input name=email type=email placeholder="supervisao@..."></label><label>Remetente<input name=de value="' + esc(REMETENTE) + '"></label><button class=btn type=submit>Salvar e-mail</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><button class=btn>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
+    return calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: cada visita precisa caber inteira sem cruzar outra reserva, do início ao fim real dela (pode encostar: uma termina 14:30, a outra começa 14:30). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><button class=btn>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
   }
   function cfgBody(extra) {
     var c = cfgAtual();
@@ -1288,6 +1312,7 @@
       if (dia && dia.value) desenhaDia(dia.value);
       pintarCal();
       carregarAviso();
+      carregarAvisoInterno();
       var pub = document.getElementById('vpub');
       if (pub && pub.elements.data && pub.elements.data.value) abrirDia(pub);
     }
