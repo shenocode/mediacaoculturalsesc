@@ -963,7 +963,10 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   } catch {
     return json({ error: "Não foi possível ler o envio." }, 400);
   }
-  const acao = texto(body.acao, 20);
+  const acaoPedido = texto(body.acao, 20);
+  const versaoPublica2 = acaoPedido === "enviar_v2";
+  const acao = versaoPublica2 ? "enviar" : acaoPedido;
+  const janelaLegado = Deno.env.get("LOGISTICA_FORMULARIO_LEGADO") === "on";
   const dia = texto(body.data, 10);
   if (dia && !DIA.test(dia)) return json({ error: "Informe a data." }, 400);
 
@@ -975,7 +978,7 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
       const lotacao = erroLotacaoPublica(body.alunos);
       if (lotacao) return json({ error: lotacao }, 400);
     }
-    if (acao === "enviar" && body.ciencia !== true) {
+    if (acao === "enviar" && body.ciencia !== true && (versaoPublica2 || !janelaLegado || body.ciencia !== undefined)) {
       return json({ error: "Marque a declaração de ciência antes de enviar. Se a caixa não aparecer, recarregue o formulário." }, 400);
     }
   }
@@ -1000,6 +1003,7 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
       durMin: cfg.durMin,
       margem: cfg.margem,
       lotacao: cfg.lotacao,
+      formularioPublicoV2: true,
       mapa: key.length >= 20 && !!cfg.enderecoSesc,
     });
   }

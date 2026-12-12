@@ -1217,8 +1217,15 @@
     if (d.estendida && d.transporte === 'Ônibus do Sesc' && !d.voltaLimite) return avisar('Informe até que horas o grupo precisa chegar de volta à origem.');
     var bt = f.querySelector('button[type=submit]');
     if (bt) { bt.disabled = true; bt.textContent = 'Enviando…'; }
+    var compat;
+    try { compat = await window.painelLogistica({ acao: 'abrir', data: d.data }); } catch (e) {}
+    if (!compat || compat.formularioPublicoV2 !== true || (d.transporte === 'Ônibus do Sesc' && Number(compat.lotacao) !== 44)) {
+      avisar('Não foi possível conferir se o formulário está disponível. Nenhum pedido foi enviado. Tente novamente mais tarde.');
+      if (bt) { bt.disabled = false; bt.textContent = 'Enviar solicitação'; }
+      return;
+    }
     try {
-      var r = await window.painelLogistica(Object.assign({ acao: 'enviar' }, d));
+      var r = await window.painelLogistica(Object.assign({ acao: 'enviar_v2' }, d));
       r.hora = d.hora;
       // A função devolve os horários calculados sem a marca de cálculo ok; o envio
       // só é aceito quando o trajeto coube (ou ficou pendente), então marcamos aqui.
