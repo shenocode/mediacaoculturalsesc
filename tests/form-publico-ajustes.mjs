@@ -8,6 +8,10 @@ const idx=readFileSync('index.html','utf8');
 const i0=js.indexOf('  function publico() {'), i1=js.indexOf('\n  }',i0)+4;
 const pub=js.slice(i0,i1);
 const html=runInNewContext(`${pub}\npublico()`,{TIPOS:['Particular','Escola Estadual'],esc:s=>s,mapHtml:()=>'',rowEnd:()=>''});
+// Abertura do PDF, inclusive as orientações que ainda não estavam no site.
+assert.match(html,/Solicitação de Agendamento \| Mediação Cultural na Exposição do Sesc Piracicaba/);
+for (const frase of ['corresponde a uma pré-reserva', 'Alimentação no transporte:', 'Hidratação:', 'agendamentoexposicao.piracicaba@sescsp.org.br']) assert.ok(html.includes(frase), frase);
+assert.doesNotMatch(html,/a lista já mostra só os horários que o ônibus consegue cumprir/);
 // Opção do ônibus mantém o valor usado pelas comparações, com a nota de Piracicaba no rótulo.
 assert.match(html,/<option value="Ônibus do Sesc">Ônibus do Sesc \(só grupos de Piracicaba\)<\/option>/);
 // Aviso 30–44 ao escolher ônibus.
