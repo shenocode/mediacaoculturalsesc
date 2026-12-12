@@ -950,26 +950,13 @@
     ctx.font = '700 28px Nunito, sans-serif';
     var blocos = [];
     blocos.push({ t: 'Letras & Filetes · Sesc Piracicaba', f: '400 40px Bevan, Georgia, serif', c: '#2d2e5f', gap: 18 });
-    blocos.push({ t: 'Solicitação de visita registrada', f: '800 30px Nunito, sans-serif', c: '#c4301b', gap: 26 });
+    blocos.push({ t: 'Pré-reserva enviada!', f: '800 32px Nunito, sans-serif', c: '#c4301b', gap: 26 });
     blocos.push({ t: d.escola || '', f: '800 34px Nunito, sans-serif', c: '#23243f', gap: 12 });
-    blocos.push({ t: diaSemana(d.data) + ', ' + fdBr(d.data), f: '700 28px Nunito, sans-serif', c: '#23243f', gap: 8 });
-    blocos.push({ t: 'Visita às ' + (d.hora || '') + (r.fim ? ', até ' + r.fim : ''), f: '800 30px Nunito, sans-serif', c: '#23243f', gap: 14 });
+    if (d.resp) blocos.push({ t: 'Solicitante: ' + d.resp, f: '700 26px Nunito, sans-serif', c: '#23243f', gap: 8 });
+    blocos.push({ t: 'Data e horário solicitados: ' + diaSemana(d.data) + ', ' + fdBr(d.data) + ', às ' + (d.hora || ''), f: '700 28px Nunito, sans-serif', c: '#23243f', gap: 14 });
     blocos.push({ t: d.transporte || '', f: '700 26px Nunito, sans-serif', c: '#23243f', gap: 14 });
-    var emb0 = (r.embarques && r.embarques[0]) || (r.embOrigem ? { hora: r.embOrigem, endereco: (d.enderecos || [])[0] || '' } : null);
-    if (emb0) {
-      blocos.push({ t: 'Embarque na origem às ' + emb0.hora, f: '800 28px Nunito, sans-serif', c: '#2d2e5f', gap: 6 });
-      if (emb0.endereco) blocos.push({ t: emb0.endereco, f: '700 24px Nunito, sans-serif', c: '#2d2e5f', gap: 8 });
-      (r.embarques || []).slice(1).forEach(function (eb) {
-        blocos.push({ t: 'Parada às ' + eb.hora + (eb.endereco ? ' · ' + eb.endereco : ''), f: '700 24px Nunito, sans-serif', c: '#2d2e5f', gap: 6 });
-      });
-      blocos.push({ t: 'Chegada ao Sesc às ' + (d.hora || ''), f: '700 25px Nunito, sans-serif', c: '#2d2e5f', gap: 6 });
-      if (r.fim) blocos.push({ t: 'Mediação até ' + r.fim, f: '700 25px Nunito, sans-serif', c: '#2d2e5f', gap: 6 });
-      if (r.embSesc) blocos.push({ t: 'Saída do Sesc para a volta às ' + r.embSesc, f: '800 28px Nunito, sans-serif', c: '#2d2e5f', gap: 12 });
-      if (d.estendida) blocos.push({ t: 'Permanência estendida pedida' + (d.voltaLimite ? ' · volta à origem até ' + d.voltaLimite : '') + ' (a supervisão confirma a saída do Sesc)', f: '700 25px Nunito, sans-serif', c: '#6b6c85', gap: 12 });
-    } else if (r.pendente && d.transporte === 'Ônibus do Sesc') {
-      blocos.push({ t: 'Embarque do ônibus: a supervisão confirma.', f: '700 25px Nunito, sans-serif', c: '#2d2e5f', gap: 12 });
-    }
-    blocos.push({ t: 'A visita será confirmada pela supervisão da mediação cultural.', f: '800 24px Nunito, sans-serif', c: '#6b6c85', gap: 8 });
+    blocos.push({ t: 'Até a confirmação da equipe, sua visita ainda não está agendada.', f: '800 24px Nunito, sans-serif', c: '#6b6c85', gap: 8 });
+    blocos.push({ t: 'Dúvidas: agendamentoexposicao.piracicaba@sescsp.org.br', f: '700 23px Nunito, sans-serif', c: '#6b6c85', gap: 8 });
     var y = 78;
     blocos.forEach(function (b) {
       ctx.font = b.f;
@@ -998,7 +985,7 @@
     var canvas = comprovanteVisita(ULTIMO.r, ULTIMO.d);
     var blob = await new Promise(function (ok) { canvas.toBlob(ok, 'image/png'); });
     if (!blob) return avisar('Não foi possível gerar o comprovante.');
-    var file = new File([blob], 'comprovante-visita-letras-filetes.png', { type: 'image/png' });
+    var file = new File([blob], 'confirmacao-pre-reserva-letras-filetes.png', { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], title: 'Comprovante da solicitação de visita' }); return; }
       catch (e) { if (e && e.name === 'AbortError') return; }
@@ -1015,30 +1002,27 @@
     if (!hold) return;
     r = r || {}; d = d || {};
     ULTIMO = { r: r, d: d };
-    var faixaTxt = r.fim ? 'das ' + (d.hora || '') + ' às ' + r.fim : 'às ' + (d.hora || '');
-    var resumo = '<div class=vconf><span class=vconf-l>Horário reservado</span><b class=vconf-t>' + esc(diaSemana(d.data) + ', ' + fdBr(d.data)) + '</b><b class=vconf-t>' + esc(faixaTxt) + '</b><span class=vconf-s>' + esc(d.escola || '') + (d.transporte ? ' · ' + esc(d.transporte) : '') + '</span></div>';
-    if (d.estendida) resumo += '<p class=mut>⏱ Permanência estendida pedida' + (d.voltaLimite ? ', com volta à origem até ' + esc(d.voltaLimite) : '') + '. A supervisão confere o ônibus e confirma a saída do Sesc; o resto do dia segue livre para outros grupos.</p>';
-    var extra = '';
-    var embL = (r.embarques && r.embarques.length ? r.embarques : (r.embOrigem ? [{ hora: r.embOrigem, endereco: (d.enderecos || [])[0] || '' }] : []));
-    if (embL.length) {
-      var linhasBus = embL.map(function (eb, i) {
-        return '<div class=vbus-r><b class=vbus-t>' + esc(eb.hora) + '</b><span>' + (i === 0 ? 'O ônibus busca o grupo neste endereço' : 'Parada de embarque') + (eb.endereco ? ' · ' + esc(eb.endereco) : '') + '</span></div>';
-      });
-      linhasBus.push('<div class=vbus-r><b class=vbus-t>' + esc(d.hora || '') + '</b><span>Chegada ao Sesc e início da visita</span></div>');
-      if (r.fim) linhasBus.push('<div class=vbus-r><b class=vbus-t>' + esc(r.fim) + '</b><span>Fim da mediação' + (r.duracao ? ' (' + r.duracao + ' min)' : '') + (r.encurtada ? ', ajustado para o ônibus buscar a próxima visita' : '') + '</span></div>');
-      if (r.embSesc) linhasBus.push('<div class=vbus-r><b class=vbus-t>' + esc(r.embSesc) + '</b><span>O ônibus sai do Sesc para a volta</span></div>');
-      extra = '<div class=medw><b class=mlb>Horários previstos do ônibus</b><div class=vbus>' + linhasBus.join('') + '</div>' + (r.estimativa ? '<p class=mut>O tempo de rua é uma estimativa.</p>' : '') + '</div>';
-    } else if (r.pendente && d.transporte === 'Ônibus do Sesc') {
-      extra = '<p>A supervisão ainda vai confirmar o horário de embarque.</p>';
-    }
+    var quadro = '<div class=vconf><span class=vconf-l>Pré-reserva enviada!</span><b class=vconf-t>' + esc(d.escola || '') + '</b><span class=vconf-s>' +
+      (d.resp ? 'Solicitante: ' + esc(d.resp) + '<br>' : '') +
+      'Data e horário solicitados: ' + esc(diaSemana(d.data) + ', ' + fdBr(d.data)) + (d.hora ? ', às ' + esc(d.hora) : '') +
+      (d.transporte ? '<br>' + esc(d.transporte) : '') + '</span></div>';
+    var nota = d.transporte === 'Ônibus do Sesc'
+      ? '<p class=mut>O horário de embarque do ônibus será confirmado pela equipe junto com a visita.</p>'
+      : '';
     var img = '';
     try { img = comprovanteVisita(r, d).toDataURL('image/png'); } catch (e) {}
     var comp = img
-      ? '<img class=logcomp src="' + img + '" alt="Comprovante da solicitação de visita">' +
-        '<p><button type=button class="btn vcomp" data-logact=salvar-comprovante>Baixar comprovante</button></p>' +
-        '<p class=mut>No celular, o botão abre a opção de salvar a imagem na galeria. No computador, o arquivo vai para a pasta de downloads. A imagem acima também pode ser salva com um toque longo.</p>'
+      ? '<p><button type=button class="btn vcomp" data-logact=salvar-comprovante>Baixar confirmação da pré-reserva</button></p>' +
+        '<p class=mut>No celular, o botão abre a opção de salvar a imagem na galeria. No computador, o arquivo vai para a pasta de downloads.</p>' +
+        '<img class=logcomp src="' + img + '" alt="Confirmação da pré-reserva da visita">'
       : '';
-    hold.innerHTML = '<section class="card vpub"><h2>Solicitação enviada</h2>' + resumo + '<p>O horário ficou reservado. A supervisão da mediação cultural analisa o pedido e entra em contato quando a visita for confirmada.</p>' + comp + extra + '<p><button type=button class="btn g" data-logact=outra>Enviar outra solicitação</button></p></section>';
+    hold.innerHTML = '<section class="card vpub"><h2 class=vph>Pré-reserva enviada!</h2>' +
+      '<p>Agradecemos o interesse em participar da Mediação Cultural na exposição <i>Letras & Filetes: Memória Afetiva e Latinidades</i>, no Sesc Piracicaba.</p>' +
+      '<p>Recebemos sua solicitação de pré-reserva! Em breve, nossa equipe entrará em contato por e-mail para alinhar os detalhes e confirmar o agendamento. <b>Até lá, sua visita ainda não está confirmada.</b></p>' +
+      '<p>Em caso de dúvidas, entre em contato pelo e-mail: <a href="mailto:agendamentoexposicao.piracicaba@sescsp.org.br">agendamentoexposicao.piracicaba@sescsp.org.br</a>.</p>' +
+      '<p>Esperamos receber seu grupo em breve!</p>' +
+      quadro + nota + comp +
+      '<p><button type=button class="btn g" data-logact=outra>Enviar outra solicitação</button></p></section>';
   }
   async function enviarPublico(f) {
     var d = coletarPublico(f);
