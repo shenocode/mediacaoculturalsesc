@@ -958,7 +958,7 @@
     f._extAtiva = false;
     if (window.painelLogistica) {
       try {
-        var r = await window.painelLogistica({ acao: 'abrir', data: dia });
+        var r = await window.painelLogistica({ acao: 'abrir_publico', data: dia });
         if (f._abrirDia !== pedido) return;
         f._extAtiva = !!(r && r.permanenciaEstendida === true && f.elements.data.value === dia);
         if (r && Array.isArray(r.horarios) && r.horarios.length) horas = r.horarios;
@@ -1224,8 +1224,8 @@
     var bt = f.querySelector('button[type=submit]');
     if (bt) { bt.disabled = true; bt.textContent = 'Enviando…'; }
     var compat;
-    try { compat = await window.painelLogistica({ acao: 'abrir', data: d.data }); } catch (e) {}
-    if (!compat || compat.formularioPublicoV2 !== true || (d.transporte === 'Ônibus do Sesc' && Number(compat.lotacao) !== 44)) {
+    try { compat = await window.painelLogistica({ acao: 'abrir_publico', data: d.data }); } catch (e) {}
+    if (!compat || compat.formularioPublicoV2 !== true || compat.janelaConflitoPublica !== 90 || (d.transporte === 'Ônibus do Sesc' && Number(compat.lotacao) !== 44)) {
       avisar('Não foi possível conferir se o formulário está disponível. Nenhum pedido foi enviado. Tente novamente mais tarde.');
       if (bt) { bt.disabled = false; bt.textContent = 'Enviar solicitação'; }
       return;

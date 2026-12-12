@@ -3,8 +3,12 @@ const f=readFileSync('supabase/functions/logistica-visita/index.ts','utf8');cons
 const data='2027-02-11';const body={escola:'Grupo fictício',data,hora:'10:00',alunos:'36',email:'grupo@example.invalid',transporte:'Transporte próprio',lgpd:true,ciencia:true};
 async function go(acao,fields={}){const r=await h(new Request('http://fixture.invalid/',{method:'POST',body:JSON.stringify({...body,...fields,acao})}));return {s:r.status,d:await r.json()};}
 visits=[{id:'fixture',data:{data,hora:'11:00',fim:'12:30',status:'Agendado'}}];
-assert.ok((await go('abrir')).d.disponiveis.includes('10:00'));
-assert.equal((await go('enviar_v2')).s,200);assert.equal(writes[0][0].data.fim,'11:00');
-duration=90;assert.ok(!(await go('abrir')).d.disponiveis.includes('10:00'));assert.equal((await go('enviar_v2')).s,409);
-visits=[{id:'fixture',data:{data,hora:'11:30',fim:'13:00',status:'Agendado'}}];assert.ok((await go('abrir')).d.disponiveis.includes('10:00'));assert.equal((await go('enviar_v2')).s,200);assert.equal(writes.at(-1)[0].data.fim,'11:30');
-console.log('PASS: 60 min aceita e grava 10h–11h ao lado de visita às 11h; 90 min bloqueia o mesmo caso e aceita encostar às 11h30. Fim salvo da visita anterior é respeitado.');
+assert.ok((await go('abrir')).d.disponiveis.includes('10:00'),'Gestão mantém configuração de 60');
+assert.equal((await go('calcular')).d.fim,'11:00','Gestão ainda calcula 60');
+let r=await go('abrir_publico');assert.equal(r.d.janelaConflitoPublica,90);assert.ok(!r.d.disponiveis.includes('10:00'));
+assert.ok(!(await go('viaveis',{transporte:'Ônibus do Sesc'})).d.viaveis.includes('10:00'));
+assert.equal((await go('enviar_v2')).s,409);assert.equal(writes.length,0);
+visits=[{id:'fixture',data:{data,hora:'11:30',fim:'13:00',status:'Agendado'}}];assert.ok((await go('abrir_publico')).d.disponiveis.includes('10:00'));assert.equal((await go('enviar_v2')).s,200);assert.equal(writes.at(-1)[0].data.fim,'11:00','a janela de conflito não reescreve o fim');
+visits=[{id:'fixture',data:{data,hora:'08:00',fim:'10:00',status:'Agendado'}}];assert.ok((await go('abrir_publico')).d.disponiveis.includes('10:00'),'encostar no fim real pode');
+visits=[{id:'fixture',data:{data,hora:'08:00',fim:'10:01',status:'Agendado'}}];assert.ok(!(await go('abrir_publico')).d.disponiveis.includes('10:00'),'um minuto de sobreposição bloqueia');
+console.log('PASS: abertura pública, horários de ônibus e envio público exigem janela de 90; preserva o fim existente, permite encostar, não altera duração gravada nem cálculo interno.');

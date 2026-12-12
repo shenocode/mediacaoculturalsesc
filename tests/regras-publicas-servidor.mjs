@@ -5,11 +5,12 @@ import {runInNewContext} from 'node:vm';
 
 const source = readFileSync('supabase/functions/logistica-visita/index.ts', 'utf8');
 const validators = source.slice(source.indexOf('function domingoPascoaUtc('), source.indexOf('function lgpdOk('));
-const handler = source.slice(source.indexOf('if (Deno.env.get("LOGISTICA_SEM_SERVIDOR")'), source.indexOf('  const { data: cfgRow }'));
+const handler = source.slice(source.indexOf('if (Deno.env.get("LOGISTICA_SEM_SERVIDOR")'), source.indexOf('  const { data: cfgRow, error: erroConfig }'));
 let handle;
 let next = 0;
 runInNewContext(stripTypeScriptTypes(validators + handler + '\n next(); return new Response(null, {status: 204});\n});'), {
   Date:class extends Date {constructor(...v){super(...(v.length?v:['2026-12-12T01:30:00Z']));}},
+  JANELA_PUBLICA_MIN:90,
   DIA:/^\d{4}-\d{2}-\d{2}$/,
   Deno:{env:{get:k=>k === 'LOGISTICA_SEM_SERVIDOR' ? undefined : 'test'},serve:f=>{handle=f}},
   createClient:()=>({}),

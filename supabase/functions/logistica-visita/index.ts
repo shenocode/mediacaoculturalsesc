@@ -19,6 +19,7 @@ const TIPOS = new Set([
 
 const OCUPA = new Set(["Solicitado", "Agendado", "Confirmado", "Realizado", "A conferir"]);
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+const JANELA_PUBLICA_MIN = 90;
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 type Ponto = { lat: number; lng: number; endereco: string };
@@ -424,14 +425,14 @@ function ocupa(v: Visita) {
 /** Um horário só está livre se a visita inteira (durPadrao) couber sem cruzar a
  * reserva, do início ao fim real dela. Pode encostar no limite (uma termina
  * 14:30, a outra começa 14:30). Vale para ônibus e transporte próprio. */
-export function ocupaHorario(v: Visita, hora: string, durPadrao: number) {
+export function ocupaHorario(v: Visita, hora: string, durPadrao: number, durNova = durPadrao) {
   if (!ocupa(v)) return false;
   const slot = toMin(hora);
   const ini = toMin(v.hora);
   if (slot == null || ini == null) return false;
   let fimV = toMin(v.fim);
   if (fimV == null || fimV <= ini) fimV = ini + durPadrao;
-  return slot < fimV && ini < slot + durPadrao;
+  return slot < fimV && ini < slot + durNova;
 }
 
 function onibus(v: Visita) {
@@ -708,6 +709,7 @@ export async function calcularUm(
   ignoreId: string,
   foraDaLista = false,
   op: { estendida?: boolean; voltaLimite?: string; saidaSesc?: string } = {},
+  durJanela = cfg.durPadrao,
 ): Promise<Resultado> {
   const H = toMin(hora);
   if (H == null) return vazio({ motivo: "Escolha um horário da lista." });
@@ -718,7 +720,7 @@ export async function calcularUm(
   const mesma = visitas.some((v) => v.id === ignoreId && v.data === dia && v.hora === hora);
   if (!foraDaLista && !mesma && !lista.includes(hora)) return vazio({ motivo: "Esse horário não está aberto neste dia." });
   const outras = visitas.filter((v) => v.data === dia && v.id !== ignoreId);
-  if (outras.some((v) => ocupaHorario(v, hora, cfg.durPadrao))) {
+  if (outras.some((v) => ocupaHorario(v, hora, cfg.durPadrao, durJanela))) {
     return vazio({ motivo: "Esse horário já está reservado." });
   }
   if (transporte !== "Ônibus do Sesc") {
@@ -972,7 +974,8 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   }
   const acaoPedido = texto(body.acao, 20);
   const versaoPublica2 = acaoPedido === "enviar_v2";
-  const acao = versaoPublica2 ? "enviar" : acaoPedido;
+  const abrirPublico = acaoPedido === "abrir_publico";
+  const acao = versaoPublica2 ? "enviar" : abrirPublico ? "abrir" : acaoPedido;
   const janelaLegado = Deno.env.get("LOGISTICA_FORMULARIO_LEGADO") === "on";
   const dia = texto(body.data, 10);
   if (dia && !DIA.test(dia)) return json({ error: "Informe a data." }, 400);
@@ -990,9 +993,12 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
     }
   }
 
-  const { data: cfgRow } = await admin.from("docs").select("data").eq("path", "config").eq("id", "logistica").maybeSingle();
+  const { data: cfgRow, error: erroConfig } = await admin.from("docs").select("data").eq("path", "config").eq("id", "logistica").maybeSingle();
   const cfg = cfgDe((cfgRow?.data || null) as Record<string, unknown> | null);
-  const { data: rows } = await admin.from("docs").select("id,data").eq("path", "agendamentos").limit(5000);
+  const { data: rows, error: erroAgenda } = await admin.from("docs").select("id,data").eq("path", "agendamentos").limit(5000);
+  if ((abrirPublico || acao === "viaveis" || acao === "enviar") && (erroConfig || erroAgenda || !Array.isArray(rows))) {
+    return json({ error: "Não foi possível conferir a agenda agora. Tente novamente mais tarde." }, 503);
+  }
   const visitas = (rows || []).map((row) => visitaDe(String(row.id), (row.data || {}) as Record<string, unknown>)).filter((v): v is Visita => !!v);
 
   let key = "";
@@ -1002,15 +1008,17 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   if (acao === "abrir") {
     const lista = dia ? horariosDia(cfg, dia) : cfg.horarios;
     const doDia = dia ? visitas.filter((v) => v.data === dia) : [];
+    const durJanela = abrirPublico ? JANELA_PUBLICA_MIN : cfg.durPadrao;
     return json({
       permanenciaEstendida: true,
-      horarios: lista.map((hora) => ({ hora, ocupado: doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao)) })),
-      disponiveis: lista.filter((hora) => !doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao))),
+      horarios: lista.map((hora) => ({ hora, ocupado: doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao, durJanela)) })),
+      disponiveis: lista.filter((hora) => !doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao, durJanela))),
       durPadrao: cfg.durPadrao,
       durMin: cfg.durMin,
       margem: cfg.margem,
       lotacao: cfg.lotacao,
       formularioPublicoV2: true,
+      ...(abrirPublico ? { janelaConflitoPublica: JANELA_PUBLICA_MIN } : {}),
       mapa: key.length >= 20 && !!cfg.enderecoSesc,
     });
   }
@@ -1122,7 +1130,7 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   const transporte = body.transporte === "Ônibus do Sesc" ? "Ônibus do Sesc" : "Transporte próprio";
   const enderecos = Array.isArray(body.enderecos) ? body.enderecos.map((x) => texto(x, 180)).filter(Boolean).slice(0, 4) : [];
   const alunos = texto(body.alunos, 6);
-  const ignoreId = texto(body.ignoreId, 40);
+  const ignoreId = acao === "calcular" ? texto(body.ignoreId, 40) : "";
   const opExt = {
     estendida: body.estendida === true || body.estendida === "true" || body.estendida === "1" || body.estendida === "sim" || body.estendida === "on",
     voltaLimite: normHora(body.voltaLimite) || texto(body.voltaLimite, 5),
@@ -1139,13 +1147,13 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   if (acao === "viaveis") {
     const listaV = horariosDia(cfg, dia);
     const doDiaV = visitas.filter((v) => v.data === dia);
-    const livresV = listaV.filter((h) => !doDiaV.some((v) => ocupaHorario(v, h, cfg.durPadrao)));
+    const livresV = listaV.filter((h) => !doDiaV.some((v) => ocupaHorario(v, h, cfg.durPadrao, JANELA_PUBLICA_MIN)));
     if (!enderecos.length) return json({ viaveis: livresV, calculado: false });
     const viaveis: string[] = [];
     const inviaveis: Record<string, string> = {};
     let calculado = true;
     for (const h of livresV) {
-      const r = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, "Ônibus do Sesc", "", false, opExt);
+      const r = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, "Ônibus do Sesc", "", false, opExt, JANELA_PUBLICA_MIN);
       if (r.ok) viaveis.push(h);
       else if (r.pendente) { viaveis.push(h); calculado = false; }
       else inviaveis[h] = r.motivo || "O ônibus não chega a tempo neste horário.";
@@ -1157,12 +1165,13 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   const foraDaLista = acao === "calcular" && body.horarioLivre === true
     ? await horarioLivreSupervisao(admin, req)
     : false;
-  const resultado = await calcularUm(key, cfg, visitas, dia, hora, enderecos, alunos, transporte, ignoreId, foraDaLista, opExt);
+  const durJanela = acao === "enviar" ? JANELA_PUBLICA_MIN : cfg.durPadrao;
+  const resultado = await calcularUm(key, cfg, visitas, dia, hora, enderecos, alunos, transporte, ignoreId, foraDaLista, opExt, durJanela);
   const alternativas: string[] = [];
   if (transporte === "Ônibus do Sesc" && !resultado.ok && !resultado.pendente) {
     for (const h of horariosDia(cfg, dia)) {
       if (h === hora) continue;
-      const alt = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, transporte, ignoreId);
+      const alt = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, transporte, ignoreId, false, {}, durJanela);
       if (alt.ok) alternativas.push(h);
     }
   }
