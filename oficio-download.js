@@ -35,13 +35,37 @@
     doc+=`xref\n0 ${obj.length+1}\n0000000000 65535 f \n`+offsets.map(n=>`${String(n).padStart(10,'0')} 00000 n \n`).join('')+`trailer\n<< /Size ${obj.length+1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
     return new TextEncoder().encode(doc);
   }
-  function baixar(visitas) {
-    const url=URL.createObjectURL(new Blob([pdf(visitas)],{type:'application/pdf'}));
+  const nomePdf = v => 'previa-oficio-'+v.data+'-'+limpo(v.id,40).replace(/[^a-zA-Z0-9_-]/g,'')+'.pdf';
+  function zip(visitas) {
+    if (!visitas.length) throw new Error('Selecione pelo menos um agendamento.');
+    if (visitas.length > 65535) throw new Error('Selecione menos agendamentos por vez.');
+    const locais=[], indice=[], nomes=new Set();
+    let pos=0, tamanhoIndice=0;
+    const bloco=n=>{const bytes=new Uint8Array(n),d=new DataView(bytes.buffer);return {bytes,u16:(i,v)=>d.setUint16(i,v,true),u32:(i,v)=>d.setUint32(i,v,true)};};
+    for (const v of visitas) {
+      const dados=pdf([v]), nome=nomePdf(v);
+      if(nomes.has(nome)) throw new Error('Há um agendamento repetido na seleção.');
+      nomes.add(nome);
+      const n=new TextEncoder().encode(nome);
+      let crc=-1;
+      for(const b of dados){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+      crc=(crc^-1)>>>0;
+      const l=bloco(30+n.length), c=bloco(46+n.length);
+      l.u32(0,0x04034b50);l.u16(4,20);l.u16(12,33);l.u32(14,crc);l.u32(18,dados.length);l.u32(22,dados.length);l.u16(26,n.length);l.bytes.set(n,30);
+      c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(14,33);c.u32(16,crc);c.u32(20,dados.length);c.u32(24,dados.length);c.u16(28,n.length);c.u32(42,pos);c.bytes.set(n,46);
+      locais.push(l.bytes,dados);indice.push(c.bytes);pos+=l.bytes.length+dados.length;tamanhoIndice+=c.bytes.length;
+    }
+    const fim=bloco(22);fim.u32(0,0x06054b50);fim.u16(8,visitas.length);fim.u16(10,visitas.length);fim.u32(12,tamanhoIndice);fim.u32(16,pos);
+    return new Blob([...locais,...indice,fim.bytes],{type:'application/zip'});
+  }
+  function baixar(visitas,lote=false) {
+    const arquivo=lote?zip(visitas):new Blob([pdf(visitas)],{type:'application/pdf'});
+    const url=URL.createObjectURL(arquivo);
     const link=document.createElement('a');
     link.href=url;
-    link.download=visitas.length===1 ? 'previa-oficio-'+visitas[0].data+'-'+limpo(visitas[0].id,40).replace(/[^a-zA-Z0-9_-]/g,'')+'.pdf' : 'previa-oficios-agendados.pdf';
+    link.download=lote?'previa-oficios-agendados.zip':nomePdf(visitas[0]);
     link.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
   }
-  root.OficioDownload={pdf,baixar};
+  root.OficioDownload={pdf,zip,baixar};
 })(globalThis);
