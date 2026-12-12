@@ -1189,7 +1189,7 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
         ativo ? deInterno : de,
         destino,
         "Nova solicitação de agendamento — " + escola,
-        "<p>Chegou uma solicitação com status <b>Solicitado</b>. O horário já está reservado. Confira os dados e, se estiver tudo certo, mude o status para <b>Confirmado</b>.</p><p><b>" + html(escola) + "</b><br>" + html(quando) + "<br>" + html(texto(body.contato, 40)) + "<br>" + html(email) + "<br>" + html(transporte) + "</p><p><a href=\"" + html(linkFicha(req, id)) + "\">Abrir a ficha desta solicitação</a></p>",
+        "<p>Chegou uma solicitação com status <b>Solicitado</b>. O horário já está reservado. Confira os dados e, se estiver tudo certo, mude o status para <b>Agendado</b>.</p><p><b>" + html(escola) + "</b><br>" + html(quando) + "<br>" + html(texto(body.contato, 40)) + "<br>" + html(email) + "<br>" + html(transporte) + "</p><p><a href=\"" + html(linkFicha(req, id)) + "\">Abrir a ficha desta solicitação</a></p>",
         undefined,
         ativo ? ccInterno : undefined,
       );
