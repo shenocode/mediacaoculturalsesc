@@ -505,6 +505,12 @@
     var r = await ok(sb.rpc('aviso_visita'));
     return r.data || { email: '', de: '' };
   };
+  window.painelAvisoInternoConsulta = async function () {
+    await ready;
+    if (!ME || ME.role !== 'supervisao') return {};
+    var r = await ok(sb.rpc('aviso_interno_visita_consulta'));
+    return r.data || {};
+  };
   window.painelContatoAcomp = async function (id) {
     await ready;
     return (await ok(sb.rpc('contato_acomp_agendamento', { p_id: id }))).data;
