@@ -2,10 +2,14 @@
   'use strict';
   const horaOk = s => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
   const limpo = (s,n) => String(s??'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n);
+  const titulo = 'Ofício de confirmação de visita';
+  const aviso = 'PRÉVIA PARA REVISÃO | NÃO ENVIAR';
+  const contatoSesc = 'agendamentoexposicao.piracicaba@sescsp.org.br';
+  const rodape = ['', 'Confira os dados acima. Se algo estiver diferente do combinado,', 'avise a equipe de agendamentos do Sesc antes da visita.', '', 'Contato para agendamentos no Sesc: '+contatoSesc];
   function linhas(v) {
     if (!v || v.status !== 'Agendado') throw new Error('Salve a visita como Agendado antes de gerar o ofício.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v.data || '') || !horaOk(v.hora)) throw new Error('Confira a data e o horário da visita antes de gerar o ofício.');
-    const out = ['PRÉVIA PARA REVISÃO | NÃO ENVIAR', 'Ofício de confirmação de visita', 'Sesc Piracicaba', '', 'Dados do grupo'];
+    const out = [aviso, titulo, 'Sesc Piracicaba', '', 'Dados do grupo'];
     const campo = (rotulo, valor, limite) => { const t=limpo(valor,limite); if(t)out.push(rotulo+': '+t); };
     campo('Instituição ou grupo',v.escola,120);
     if (/^[1-9]\d*$/.test(String(v.alunos??'').trim())) campo('Total de pessoas',v.alunos,12);
@@ -20,23 +24,34 @@
       for (const p of embarques) out.push('Embarque: ' + p.hora + ' | ' + limpo(p.endereco,180));
       out.push('Embarque no Sesc para a volta: ' + v.embSesc);
     }
-    out.push('', 'Confira os dados acima. Se algo estiver diferente do combinado,', 'avise a equipe de agendamentos do Sesc antes da visita.');
     return out;
   }
   function pdf(visitas) {
     const pages=[];
     for (const v of visitas) {
       const ls = linhas(v).flatMap(s=>s ? (s.match(/.{1,76}(\s|$)|.{1,76}/g)||[]) : ['']);
-      for(let i=0;i<ls.length;i+=40) pages.push(ls.slice(i,i+40));
+      let primeiro = true;
+      while (ls.length > (primeiro?29:26)) {
+        pages.push({ls:[...(primeiro?[]:[aviso,titulo,'Continuação']),...ls.splice(0,primeiro?29:26)],assinaturas:false});
+        primeiro=false;
+      }
+      pages.push({ls:[...(primeiro?[]:[aviso,titulo,'Continuação']),...ls,...rodape],assinaturas:true});
     }
     if(!pages.length) throw new Error('Selecione pelo menos um agendamento.');
     const encode = s => [...s].map(c=>{ const n=c.codePointAt(0); return n>255?'?':n>126?'\\'+n.toString(8).padStart(3,'0'):/[()\\]/.test(c)?'\\'+c:c; }).join('');
     const obj=['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${pages.map((_,i)=>`${4+i*2} 0 R`).join(' ')}] /Count ${pages.length} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'];
-    pages.forEach((ls,i)=>{
-      const format = l => l.startsWith('PRÉVIA') ? ['/F2',10,'0.55 0.20 0.20'] : l === 'Ofício de confirmação de visita' ? ['/F2',23,'0.145 0.122 0.129'] : ['Dados do grupo','Dados da visita','Itinerário do ônibus do Sesc'].includes(l) ? ['/F2',12,'0.16 0.37 0.34'] : ['/F1',11,'0.145 0.122 0.129'];
+    pages.forEach(({ls,assinaturas},i)=>{
+      const format = l => l.startsWith('PRÉVIA') ? ['/F2',10,'0.55 0.20 0.20'] : l === titulo ? ['/F2',23,'0.145 0.122 0.129'] : ['Dados do grupo','Dados da visita','Itinerário do ônibus do Sesc'].includes(l) ? ['/F2',12,'0.16 0.37 0.34'] : ['/F1',11,'0.145 0.122 0.129'];
       let y=784;
-      const text=ls.map(l=>{const [font,size,cor]=format(l);const linha=`BT ${font} ${size} Tf ${cor} rg 1 0 0 1 53 ${y} Tm (${encode(l)}) Tj ET`;
+      const linhaPdf=(l,x,y,font='/F1',size=11,cor='0.145 0.122 0.129')=>`BT ${font} ${size} Tf ${cor} rg 1 0 0 1 ${x} ${y} Tm (${encode(l)}) Tj ET`;
+      // Largura do título fixo em Helvetica-Bold 23 pt: 340,009 pt.
+      let text=ls.map(l=>{const [font,size,cor]=format(l);const linha=linhaPdf(l,l===titulo?127.5:53,y,font,size,cor);
         y-=l.startsWith('PRÉVIA')?26:size>=20?27:18;return linha;}).join('\n')+'\n';
+      if(assinaturas){
+        const base=Math.max(75,y-30);
+        text+=`0.36 0.34 0.35 RG 0.6 w 53 ${base} m 277 ${base} l S 318 ${base} m 542 ${base} l S\n`;
+        text+=linhaPdf('Assinatura | Sesc Piracicaba',53,base-15,'/F1',10)+'\n'+linhaPdf('Assinatura | Instituição ou grupo',318,base-15,'/F1',10)+'\n';
+      }
       obj.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${5+i*2} 0 R /Resources << /Font << /F1 3 0 R /F2 ${4+pages.length*2} 0 R >> >> >>`);
       obj.push(`<< /Length ${text.length} >>\nstream\n${text}endstream`);
     });
