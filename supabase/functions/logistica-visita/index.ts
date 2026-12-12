@@ -183,9 +183,16 @@ function domingoPascoaUtc(ano: number): number {
   return Date.UTC(ano, Math.floor(n / 31) - 1, n % 31 + 1);
 }
 
+function hojePiracicaba(agora = new Date()): string {
+  const p = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(agora);
+  const parte = (tipo: string) => p.find((x) => x.type === tipo)?.value || "";
+  return `${parte("year")}-${parte("month")}-${parte("day")}`;
+}
+
 function erroDataPublica(dia: string, onibus: boolean): string {
   const data = new Date(dia + "T12:00:00Z");
   if (!DIA.test(dia) || !Number.isFinite(data.getTime()) || data.toISOString().slice(0, 10) !== dia) return "Informe uma data válida.";
+  if (dia < hojePiracicaba()) return "Essa data já passou.";
   const dow = data.getUTCDay();
   if (!onibus) return dow === 1 ? "Às segundas não há visita." : "";
   if (dow === 0 || dow === 1 || dow === 6) return "Com ônibus do Sesc, as visitas não acontecem às segundas, sábados e domingos.";

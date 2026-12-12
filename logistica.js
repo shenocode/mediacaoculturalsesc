@@ -1038,10 +1038,16 @@
     [-2, 60].forEach(function (off) { var d = new Date(p); d.setDate(d.getDate() + off); lista.push(iso(d)); });
     return lista;
   }
+  function hojePiracicaba(agora) {
+    var p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(agora || new Date());
+    function part(t) { return p.find(function (x) { return x.type === t; }).value; }
+    return part('year') + '-' + part('month') + '-' + part('day');
+  }
   function bloqueioDiaPublico(dia, transporte) {
     if (!dia) return '';
     var d = new Date(dia + 'T12:00:00');
     if (isNaN(d)) return '';
+    if (dia < hojePiracicaba()) return 'Essa data já passou.';
     var dow = d.getDay();
     if (transporte === 'Ônibus do Sesc') {
       if (dow === 1 || dow === 6 || dow === 0) return 'Com ônibus do Sesc, as visitas não acontecem às segundas, sábados e domingos.';

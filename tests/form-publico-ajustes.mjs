@@ -38,8 +38,9 @@ for(const l of ['Escola ou grupo \\*','Transporte \\*','Data \\*','Nº de pessoa
 // Bloqueio de dias (funções reais extraídas)
 const b0=js.indexOf('  function pascoaDom('), b1=js.indexOf('  function coletarPublico(',b0);
 const bl=js.slice(b0,b1);
-const blq=runInNewContext(`${bl}\n({bloqueioDiaPublico,feriadosBR,diasCalendarioPublico,lotacaoPublicaOk})`,{diaChave:(y,m,d)=>`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`});
+const blq=runInNewContext(`${bl}\n({bloqueioDiaPublico,feriadosBR,diasCalendarioPublico,lotacaoPublicaOk})`,{Date:class extends Date {constructor(...v){super(...(v.length?v:['2026-12-07T13:00:00Z']));}},diaChave:(y,m,d)=>`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`});
 // 2027-01-04 é segunda; 2027-01-05 terça; 2027-01-09 sábado; 2027-01-10 domingo; 2026-12-25 sexta (natal).
+assert.match(blq.bloqueioDiaPublico('2026-12-04','Transporte próprio'),/já passou/);
 assert.match(blq.bloqueioDiaPublico('2027-01-04','Transporte próprio'),/segundas não há visita/);
 assert.equal(blq.bloqueioDiaPublico('2027-01-05','Transporte próprio'),'');
 assert.match(blq.bloqueioDiaPublico('2027-01-09','Ônibus do Sesc'),/sábados e domingos/);

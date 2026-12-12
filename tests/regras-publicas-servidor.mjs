@@ -9,6 +9,7 @@ const handler = source.slice(source.indexOf('if (Deno.env.get("LOGISTICA_SEM_SER
 let handle;
 let next = 0;
 runInNewContext(stripTypeScriptTypes(validators + handler + '\n next(); return new Response(null, {status: 204});\n});'), {
+  Date:class extends Date {constructor(...v){super(...(v.length?v:['2026-12-12T01:30:00Z']));}},
   DIA:/^\d{4}-\d{2}-\d{2}$/,
   Deno:{env:{get:k=>k === 'LOGISTICA_SEM_SERVIDOR' ? undefined : 'test'},serve:f=>{handle=f}},
   createClient:()=>({}),
@@ -24,6 +25,8 @@ async function check(body, status, message) {
   assert.equal(next-before,status===204?1:0);
   if (message) assert.match((await response.json()).error,message);
 }
+await check({acao:'viaveis',data:'2026-12-10'},400,/já passou/);
+await check({acao:'viaveis',data:'2026-12-11'},204);
 const bus={acao:'enviar',transporte:'Ônibus do Sesc',ciencia:true,lgpd:true,alunos:'30'};
 for (const data of ['2027-03-26','2027-04-21','2027-05-27','2027-07-09','2027-12-08']) {
   await check({...bus,data},400,/feriados/);
