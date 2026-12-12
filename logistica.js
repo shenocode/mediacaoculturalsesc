@@ -1027,12 +1027,9 @@
         return;
       }
       var rede = !e || !e.status || e.status === 404 || e.status >= 500;
-      if (rede && !d.estendida && window.painelSolicitarVisita) {
-        try {
-          await window.painelSolicitarVisita(Object.assign({}, d, { logisticaMotivo: 'A supervisão confirma o horário de embarque.' }));
-          sucesso({ pendente: true }, d);
-          return;
-        } catch (e2) {}
+      if (rede) {
+        avisar('Não foi possível confirmar se o pedido entrou. Não envie de novo agora. Use o botão Preciso de ajuda para a supervisão conferir.');
+        return;
       }
       avisar((e && e.message) || 'Não foi possível enviar a solicitação.');
       if (bt) { bt.disabled = false; bt.textContent = 'Enviar solicitação'; }
