@@ -53,7 +53,7 @@
         y-=l.startsWith('PRÉVIA')?26:size>=20?27:18;return linha;}).join('\n')+'\n';
       if(comLogo&&yTitulo) text=`q 52 0 0 26 53 ${yTitulo-8} cm /Im1 Do Q\n`+text;
       if(assinaturas){
-        const base=Math.max(75,y-30);
+        const base=Math.max(110,y-70);
         text+=`0.36 0.34 0.35 RG 0.6 w 53 ${base} m 277 ${base} l S 318 ${base} m 542 ${base} l S\n`;
         text+=linhaPdf('Assinatura | Sesc Piracicaba',53,base-15,'/F1',10)+'\n'+linhaPdf('Assinatura | Instituição ou grupo',318,base-15,'/F1',10)+'\n';
       }
