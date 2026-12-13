@@ -93,6 +93,6 @@ assert.match(js,/if \(bl\) \{ avisar\(bl \+ ' Escolha outra data\.'\); f\.elemen
 
 // Botão de ajuda com novas tentativas nas páginas públicas
 assert.match(idx,/for\(let tent=0;tent<3;tent\+\+\)/);
-assert.match(idx,/logistica\.js\?v=22/);
+assert.match(idx,/logistica\.js\?v=23/);
 
 console.log('PASS: formulário público — rótulo do ônibus, aviso 30–44, sem varios/estendida, endereço completo, bloqueio de dias, asteriscos, caixa LGPD, ajuda robusta.');

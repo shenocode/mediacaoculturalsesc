@@ -11,5 +11,5 @@ const evento=bloqueiaGrupos=>({id:'fixture',data:{data:d.data,hora:d.hora,fim:'1
 let r=await executar(fonte,d,40,{visitas:[evento(true)],acao:'abrir'});assert.equal(r.status,200);assert.ok(!r.body.disponiveis.includes('10:00'));
 r=await executar(fonte,d,40,{visitas:[evento(true)]});assert.equal(r.status,409);assert.equal(r.grava.length,0);
 r=await executar(fonte,d,40,{visitas:[evento(false)],acao:'abrir'});assert.ok(r.body.disponiveis.includes('10:00'));
-for(const acao of ['abrir','viaveis','enviar']){r=await executar(fonte,d,40,{errorRows:true,acao});assert.equal(r.status,503);assert.equal(r.grava.length,0);assert.equal(r.rpc.length,0);}
+for(const acao of ['abrir_publico','viaveis','enviar']){r=await executar(fonte,d,40,{errorRows:true,acao});assert.equal(r.status,503);assert.equal(r.grava.length,0);assert.equal(r.rpc.length,0);}
 console.log('PASS: evento bloqueante segura a vaga, evento sem bloqueio não ocupa; falha de leitura não abre horários nem grava pedidos.');
