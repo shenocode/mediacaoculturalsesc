@@ -532,11 +532,6 @@
     }
     return j;
   };
-  window.painelSolicitarVisita = async function (ficha) {
-    await ready;
-    var r = await ok(sb.rpc('solicitar_visita', { p: ficha || {} }));
-    return r.data;
-  };
   window.painelInscricaoPublica = async function () {
     await ready;
     var r = await ok(sb.rpc('inscricao_publica'));
