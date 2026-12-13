@@ -38,11 +38,6 @@
     if (d.length === 10) return d.slice(0, 2) + ' ' + d.slice(2, 6) + '-' + d.slice(6);
     return d;
   }
-  function whatsHref(d) {
-    d = digitos(d);
-    if (d.length === 10 || d.length === 11) d = '55' + d;
-    return 'https://wa.me/' + d;
-  }
   function horaBr(h) {
     var m = String(h || '').match(/^(\d{1,2}):(\d{2})/);
     if (!m) return String(h || '');
@@ -113,8 +108,8 @@
       '<p>O Educativo do Sesc Piracicaba, na mediação cultural da exposição Letras &amp; Filetes, é quem trata estes dados. A inscrição é voluntária. A base é o seu consentimento.</p>' +
       '<p>Coletamos o nome completo, o e-mail, a idade, o WhatsApp, o dia e o horário escolhidos e, se você incluir outras pessoas, o nome e a idade de cada uma. Se houver menor de 18 anos, também o nome do responsável legal. Guardamos a data e a hora em que a autorização foi marcada.</p>' +
       '<p>A finalidade é organizar esta atividade (mediação + oficina), montar a lista da recepção e falar com você sobre o encontro: confirmação, mudança de horário ou cancelamento. O uso é interno do Educativo. O formulário público não mostra as outras inscrições. Os dados não são vendidos.</p>' +
-      '<p>A lista completa fica com a supervisão, dentro do sistema. A folha impressa da recepção traz só o nome e o horário. O comprovante que você salva no celular traz o seu nome, o horário e o WhatsApp do Educativo para dúvidas.</p>' +
-      '<p>Os dados ficam guardados enquanto a atividade estiver em cartaz e pelo prazo da prestação de contas do educativo. Depois disso, a supervisão exclui a lista. Você pode pedir acesso, correção, exclusão ou retirar o consentimento pelo WhatsApp informado no formulário.</p>' +
+      '<p>A lista completa fica com a supervisão, dentro do sistema. A folha impressa da recepção traz só o nome e o horário. O comprovante que você salva no celular traz o seu nome e o horário.</p>' +
+      '<p>Os dados ficam guardados enquanto a atividade estiver em cartaz e pelo prazo da prestação de contas do educativo. Depois disso, a supervisão exclui a lista. Você pode pedir acesso, correção, exclusão ou retirar o consentimento por meio dos canais oficiais do Sesc Piracicaba.</p>' +
       '<p>Quando a inscrição inclui criança ou adolescente, a Lei Geral de Proteção de Dados pede autorização destacada de um dos pais ou do responsável legal. Nesse caso o formulário pede o nome dessa pessoa e uma autorização própria.</p>' +
       '<p>O envio só segue depois que você marca que leu este texto e autoriza o uso dos dados para essa finalidade.</p>';
   }
@@ -159,6 +154,40 @@
       return '<option value="' + esc(d) + '">' + esc(dataLonga(d) + extra) + '</option>';
     }).join('') + '</select></label><div class=inshor id=ins-horas><p class=mut>Escolha o dia para ver os horários.</p></div>';
   }
+  function variasHTML(cfg) {
+    var sessoes = (cfg.sessoes || []).filter(function (s) { return s.data && s.id; }).sort(function (a, b) {
+      return (a.data + a.inicio).localeCompare(b.data + b.inicio);
+    });
+    if (!sessoes.length) return '<p class="insblk mut">As datas ainda não foram publicadas.</p>';
+    var dias = Array.from(new Set(sessoes.map(function (s) { return s.data; })));
+    return '<section class="insblk insvarias" aria-labelledby=ins-varias-titulo><h3 id=ins-varias-titulo>Escolha as oficinas</h3><p class=mut>Marque um ou mais horários, em um ou vários dias.</p>' + dias.map(function (d) {
+      return '<fieldset class=inshor><legend>' + esc(dataLonga(d)) + '</legend>' + sessoes.filter(function (s) { return s.data === d; }).map(function (s) {
+        var cheio = lotado(s);
+        var vagas = s.vagas > 0 ? ' · ' + (cheio ? 'Lotado' : (s.vagas - s.usadas) + ' vaga(s)') : '';
+        return '<label class=chk><input type=checkbox name=sessoes value="' + esc(s.id) + '"' + (cheio ? ' disabled' : '') + '><span><strong>' + esc(s.tema || 'Mediação + Oficina') + '</strong><br>' + esc(faixa(s.inicio, s.fim) + vagas) + '</span></label>';
+      }).join('') + '</fieldset>';
+    }).join('') + '<p id=ins-escolhas role=status>Nenhuma sessão selecionada.</p><p id=ins-erro role=alert hidden></p></section>';
+  }
+  function selecionadas(f) {
+    var ids = Array.from(f.querySelectorAll('input[name=sessoes]:checked'), function (el) { return el.value; });
+    return (PUB.sessoes || []).filter(function (s) { return ids.indexOf(s.id) !== -1; });
+  }
+  function conflito(sessoes) {
+    return sessoes.some(function (a, i) {
+      return sessoes.slice(i + 1).some(function (b) { return a.data === b.data && a.inicio < b.fim && b.inicio < a.fim; });
+    });
+  }
+  function escolhaErro(f, texto) {
+    var e = f.querySelector('#ins-erro');
+    if (e) { e.textContent = texto || ''; e.hidden = !texto; }
+    if (texto) avisar(texto);
+  }
+  function atualizarEscolhas(f) {
+    var ss = selecionadas(f);
+    f.querySelector('[type=submit]').textContent = ss.length ? 'Confirmar ' + ss.length + (ss.length === 1 ? ' oficina' : ' oficinas') : 'Confirmar oficinas';
+    f.querySelector('#ins-escolhas').textContent = ss.length === 0 ? 'Nenhuma sessão selecionada.' : (ss.length === 1 ? '1 sessão selecionada.' : ss.length + ' sessões selecionadas.') + (conflito(ss) ? ' Há horários que se sobrepõem. Desmarque um deles para continuar.' : '');
+    escolhaErro(f, '');
+  }
   function perguntasHTML(cfg) {
     return (cfg.perguntas || []).map(function (p) {
       if (!p || !p.rotulo || !p.id) return '';
@@ -179,28 +208,26 @@
   function pintarPublico() {
     var hold = document.getElementById('inscricao-pub');
     if (!hold || !PUB) return;
-    var w = whatsTxt(PUB.whats || '19976030128');
-    var href = whatsHref(PUB.whats || '19976030128');
     var ban = /^https?:\/\//.test(PUB.banner || '') ? '<img class=insban src="' + esc(PUB.banner) + '" alt="">' : '';
     if (PUB.aberta === false) {
-      hold.innerHTML = '<section class="card vpub">' + ban + '<h2>' + esc(PUB.titulo || 'Inscrição Mediação + Oficina') + '</h2>' + (PUB.subtitulo ? '<p class=d>' + esc(PUB.subtitulo) + '</p>' : '') + '<p>As inscrições estão encerradas.</p><p>Dúvidas no WhatsApp <a href="' + esc(href) + '" target=_blank rel=noopener>' + esc(w) + '</a>.</p></section>';
+      hold.innerHTML = '<section class="card vpub">' + ban + '<h2>' + esc(PUB.titulo || 'Inscrição Mediação + Oficina') + '</h2>' + (PUB.subtitulo ? '<p class=d>' + esc(PUB.subtitulo) + '</p>' : '') + '<p>As inscrições estão encerradas.</p></section>';
       return;
     }
     hold.innerHTML = '<section class="card vpub">' + ban +
       '<h2>' + esc(PUB.titulo || 'Inscrição Mediação + Oficina') + '</h2>' +
       (PUB.subtitulo ? '<p class=d>' + esc(PUB.subtitulo) + '</p>' : '') +
-      (PUB.intro ? '<p>' + esc(PUB.intro) + '</p>' : '') +
+      (PUB.intro ? '<p>' + esc(PUB.multiplas ? PUB.intro.replace(/Escolha um dia e um horário\.?/gi, 'Escolha uma ou mais oficinas.') : PUB.intro) + '</p>' : '') +
       '<form id=inspub novalidate>' +
       '<label>Nome completo<input name=nome required autocomplete=name></label>' +
       '<label>E-mail<input name=email type=email required autocomplete=email inputmode=email></label>' +
       '<label>Idade<input name=idade type=number min=1 max=120 required inputmode=numeric></label>' +
       '<label>WhatsApp<input name=whats type=tel required autocomplete=tel inputmode=tel placeholder="(19) 99999-9999"></label>' +
-      '<div class=insblk><b>Outras pessoas no mesmo horário</b><p class=mut>Cada uma entra com nome completo e idade. Dá para incluir até 5.</p><div id=ins-acomp></div><p><button type=button class="btn g" data-insact=mais-acomp>Incluir outra pessoa</button></p></div>' +
-      diasHTML(PUB) +
+      '<div class=insblk><b>' + (PUB.multiplas ? 'Acompanhantes (opcional)' : 'Outras pessoas no mesmo horário') + '</b><p class=mut>' + (PUB.multiplas ? 'As mesmas pessoas entram em todas as sessões escolhidas. ' : '') + 'Cada uma entra com nome completo e idade. Dá para incluir até 5.</p><div id=ins-acomp></div><p><button type=button class="btn g" data-insact=mais-acomp>Incluir outra pessoa</button></p></div>' +
+      (PUB.multiplas ? variasHTML(PUB) : diasHTML(PUB)) +
       perguntasHTML(PUB) +
       '<div class=insblk id=ins-menor hidden><b>Menor de 18 anos</b><p class=mut>A lei pede autorização de um responsável quando a inscrição inclui criança ou adolescente.</p><label>Nome do responsável legal<input name=responsavel autocomplete=name></label><label class=chk><input type=checkbox name=respOk> Sou o responsável legal e autorizo o tratamento dos dados de quem tem menos de 18 anos, só para esta atividade.</label></div>' +
-      '<div class=insfoot><label class=chk><input type=checkbox name=lgpd required> Li a política de privacidade e autorizo o uso destes dados pelo Educativo do Sesc, só para esta atividade.</label><button type=button class="btn g" data-insact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Confirmar inscrição</button></div>' +
-      '</form><p class=mut>Dúvidas no WhatsApp <a href="' + esc(href) + '" target=_blank rel=noopener>' + esc(w) + '</a>.</p></section>';
+      '<div class=insfoot><label class=chk><input type=checkbox name=lgpd required> Li a política de privacidade e autorizo o uso destes dados pelo Educativo do Sesc, só para esta atividade.</label><button type=button class="btn g" data-insact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>' + (PUB.multiplas ? 'Confirmar oficinas' : 'Confirmar inscrição') + '</button></div>' +
+      '</form></section>';
   }
   function syncMenor(f) {
     if (!f) return;
@@ -218,17 +245,25 @@
     ULTIMO = r;
     var canvas = comprovante(r);
     var img = canvas.toDataURL('image/png');
-    var w = whatsTxt(r.whats || (PUB && PUB.whats) || '19976030128');
-    var href = whatsHref(r.whats || (PUB && PUB.whats) || '19976030128');
     var acomp = (r.acompanhantes || []).map(function (a) { return esc(a.nome); }).join(', ');
     hold.innerHTML = '<section class="card vpub"><h2>Inscrição confirmada</h2><p>A vaga de <b>' + esc(r.nome) + '</b> está garantida em <b>' + esc(dataLonga(r.data)) + '</b>, <b>' + esc(faixa(r.inicio, r.fim)) + '</b>' + (r.tema ? ' — ' + esc(r.tema) : '') + '.</p>' +
       (acomp ? '<p>Também entram: ' + acomp + '.</p>' : '') +
       '<p>Protocolo <b>' + esc(r.protocolo) + '</b>.</p>' +
-      '<p>Dúvidas no WhatsApp <a href="' + esc(href) + '" target=_blank rel=noopener>' + esc(w) + '</a>.</p>' +
+      '' +
       '<img class=inscomp src="' + img + '" alt="Comprovante de inscrição">' +
       '<p><button type=button class=btn data-insact=salvar-comprovante>Salvar comprovante</button></p>' +
       '<p class=mut>No celular, o botão abre a opção de salvar a imagem na galeria. No computador, o arquivo vai para a pasta de downloads. A imagem acima também pode ser salva com um toque longo.</p>' +
       '<p><button type=button class="btn g" data-insact=outra>Fazer outra inscrição</button></p></section>';
+  }
+  function confirmouVarias(rs) {
+    var hold = document.getElementById('inscricao-pub');
+    var r = rs[0];
+    var acomp = (r.acompanhantes || []).map(function (a) { return esc(a.nome); }).join(', ');
+    hold.innerHTML = '<section class="card vpub"><h2 tabindex=-1>Inscrição confirmada</h2><p><b>' + esc(r.nome) + '</b>, suas sessões foram confirmadas.</p>' + (acomp ? '<p>Em todas as sessões também entram: ' + acomp + '.</p>' : '') + '<ul class=ins-confirmadas>' + rs.map(function (item) {
+      return '<li><strong>' + esc(item.tema || 'Mediação + Oficina') + '</strong><br>' + esc(dataLonga(item.data) + ' · ' + faixa(item.inicio, item.fim)) + '<br>Protocolo <b>' + esc(item.protocolo) + '</b></li>';
+    }).join('') + '</ul><p><button type=button class=btn data-insact=salvar-comprovante>Salvar comprovante</button></p>' + '<p><button type=button class="btn g" data-insact=outra>Fazer outra inscrição</button></p></section>';
+    ULTIMO = Object.assign({}, r, { inscricoes: rs });
+    hold.querySelector('h2').focus();
   }
   function linhas(ctx, texto, max) {
     var out = [], cur = '';
@@ -251,13 +286,15 @@
     if (r.subtitulo) blocos.push({ t: r.subtitulo, f: '800 26px Nunito, sans-serif', c: '#c4301b', gap: 28 });
     blocos.push({ t: 'Inscrição confirmada', f: '800 32px Nunito, sans-serif', c: '#2d2e5f', gap: 22 });
     blocos.push({ t: r.nome || '', f: '800 36px Nunito, sans-serif', c: '#23243f', gap: 12 });
-    blocos.push({ t: dataLonga(r.data), f: '700 28px Nunito, sans-serif', c: '#23243f', gap: 8 });
-    blocos.push({ t: faixa(r.inicio, r.fim) + (r.tema ? ' — ' + r.tema : ''), f: '700 28px Nunito, sans-serif', c: '#23243f', gap: 18 });
+    (r.inscricoes || [r]).forEach(function (item) {
+      blocos.push({ t: dataLonga(item.data), f: '700 28px Nunito, sans-serif', c: '#23243f', gap: 8 });
+      blocos.push({ t: faixa(item.inicio, item.fim) + (item.tema ? ' · ' + item.tema : ''), f: '700 28px Nunito, sans-serif', c: '#23243f', gap: 12 });
+      if (r.inscricoes) blocos.push({ t: 'Protocolo ' + item.protocolo, f: '800 24px Nunito, sans-serif', c: '#6b6c85', gap: 20 });
+    });
     (r.acompanhantes || []).forEach(function (a, i) {
       blocos.push({ t: (i ? '' : 'Também entram: ') + a.nome, f: '700 26px Nunito, sans-serif', c: '#23243f', gap: 8 });
     });
-    blocos.push({ t: 'Protocolo ' + (r.protocolo || ''), f: '800 24px Nunito, sans-serif', c: '#6b6c85', gap: 28 });
-    blocos.push({ t: 'Dúvidas no WhatsApp ' + whatsTxt(r.whats || '19976030128'), f: '800 28px Nunito, sans-serif', c: '#2d2e5f', gap: 16 });
+    if (!r.inscricoes) blocos.push({ t: 'Protocolo ' + (r.protocolo || ''), f: '800 24px Nunito, sans-serif', c: '#6b6c85', gap: 28 });
     blocos.push({ t: 'Sesc Piracicaba · Educativo', f: '700 22px Nunito, sans-serif', c: '#6b6c85', gap: 8 });
     var y = 78;
     blocos.forEach(function (b) {
@@ -315,6 +352,7 @@
     pintarPublico();
   }
   async function enviarPublico(f) {
+    if (f.dataset.enviando) return;
     syncMenor(f);
     var acomp = [];
     f.querySelectorAll('[data-acomp]').forEach(function (row) {
@@ -343,20 +381,38 @@
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email)) return avisar('Informe um e-mail válido.');
     if (!(+body.idade >= 1 && +body.idade <= 120)) return avisar('Informe a idade.');
     if (digitos(body.whats).length < 10) return avisar('Informe o WhatsApp com DDD.');
-    if (!body.sessao) return avisar('Escolha um dia e um horário.');
+    if (PUB.multiplas) {
+      var ss = selecionadas(f);
+      if (!ss.length) return escolhaErro(f, 'Escolha pelo menos uma oficina.');
+      if (ss.length > 20) return escolhaErro(f, 'Escolha até 20 sessões por envio.');
+      if (conflito(ss)) return escolhaErro(f, 'Desmarque um dos horários que se sobrepõem.');
+      body.sessoes = ss.map(function (s) { return s.id; });
+      delete body.sessao;
+    } else if (!body.sessao) return avisar('Escolha um dia e um horário.');
     if (acomp.length > 5) return avisar('Dá para incluir até 5 acompanhantes.');
     if (acomp.some(function (a) { return a.nome.length < 5 || a.nome.indexOf(' ') < 0 || !(+a.idade >= 1 && +a.idade <= 120); })) return avisar('Cada acompanhante precisa de nome completo e idade.');
     if (!body.lgpd) return avisar('Leia a política de privacidade e marque a autorização.');
     var menor = +body.idade < 18 || acomp.some(function (a) { return +a.idade > 0 && +a.idade < 18; });
     if (menor && (body.responsavel.length < 5 || body.responsavel.indexOf(' ') < 0 || !body.respOk)) return avisar('Informe o responsável legal e autorize o tratamento dos dados de menor de 18 anos.');
     var bt = f.querySelector('[type=submit]');
+    f.dataset.enviando = '1';
+    var campos = Array.from(f.elements).filter(function (el) { return !el.disabled; });
     if (bt) bt.disabled = true;
+    if (PUB.multiplas) { escolhaErro(f, ''); campos.forEach(function (el) { el.disabled = true; }); }
     try {
       var r = await window.painelInscrever(body);
-      confirmou(r || {});
+      if (PUB.multiplas) {
+        if (!r || !Array.isArray(r.inscricoes) || r.inscricoes.length !== body.sessoes.length) throw new Error();
+        confirmouVarias(r.inscricoes);
+      } else confirmou(r || {});
     } catch (e) {
-      if (bt) bt.disabled = false;
-      avisar(msgErro(e, 'Não foi possível concluir a inscrição.'));
+      if (!PUB.multiplas || e.code === 'invalid_argument') {
+        delete f.dataset.enviando;
+        campos.forEach(function (el) { el.disabled = false; });
+        if (bt) bt.disabled = false;
+      }
+      if (PUB.multiplas) escolhaErro(f, e.code === 'invalid_argument' ? msgErro(e, 'Não foi possível concluir a inscrição. Revise as oficinas escolhidas.') : 'Não foi possível verificar o resultado. Antes de tentar de novo, confirme com o Educativo.');
+      else avisar(msgErro(e, 'Não foi possível concluir a inscrição.'));
     }
   }
 
@@ -491,7 +547,7 @@
     el.innerHTML = '<section class=card><h3>Formulário público</h3><p class=d>O botão abaixo abre o formulário que a pessoa preenche. Nome, e-mail, idade, WhatsApp, acompanhantes e a escolha de um dia e um horário ficam fixos. O tema da oficina aparece na escolha do dia e ao lado do horário, quando este campo está preenchido. As inscrições caem na tabela desta página. O e-mail abaixo fica registrado para a supervisão; a pessoa que se inscreve não recebe e-mail, ela vê a confirmação na tela e salva o comprovante.</p><p><a class="btn" href="' + esc(url) + '" target=_blank rel=noopener style="text-decoration:none;display:inline-block">Ir para o formulário</a></p><p><button type=button class="btn g" data-insact=copiar>Copiar link</button></p>' +
       '<h3 class=inssecao>Configuração das inscrições das oficinas</h3><form id=inscfg><label class=chk style="grid-column:1/-1"><input name=aberta type=checkbox' + (c.aberta ? ' checked' : '') + '> Inscrições abertas</label>' +
       '<label>E-mail que recebe o registro da supervisão<input name=email type=email value="' + esc(c.email) + '"></label>' +
-      '<label>WhatsApp para dúvidas no formulário<input name=whats type=tel value="' + esc(whatsTxt(c.whats)) + '"></label>' +
+      '<label>WhatsApp do Educativo (oculto no formulário)<input name=whats type=tel value="' + esc(whatsTxt(c.whats)) + '"></label>' +
       '<label>Título<input name=titulo value="' + esc(c.titulo) + '"></label>' +
       '<label>Linha de apoio<input name=subtitulo value="' + esc(c.subtitulo) + '"></label>' +
       '<label>Texto de abertura<textarea name=intro rows=3>' + esc(c.intro) + '</textarea></label>' +
@@ -910,6 +966,7 @@
     if (!t) return;
     if (t.id === 'ins-filtro') { FILTRO = t.value; desenhaLista(); return; }
     if (t.id === 'ins-oculta') { OCULTAR = t.checked; desenhaLista(); return; }
+    if (t.name === 'sessoes' && t.form && t.form.id === 'inspub' && PUB) atualizarEscolhas(t.form);
     if (t.name === 'dia' && t.form && t.form.id === 'inspub' && PUB) {
       var box = document.getElementById('ins-horas');
       if (box) box.innerHTML = horaHTML(PUB, t.value);
@@ -952,7 +1009,7 @@
   if (!document.getElementById('ins-css')) {
     var s = document.createElement('style');
     s.id = 'ins-css';
-    s.textContent = '.insban{width:100%;max-height:240px;object-fit:cover;border-radius:12px;display:block;margin:0 0 12px}.inscomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.insblk{grid-column:1/-1}.insduo{grid-column:1/-1;display:grid;grid-template-columns:1fr 120px auto;gap:8px;align-items:end;margin:0 0 8px}.inshor{grid-column:1/-1;display:flex;flex-direction:column;gap:8px}.inshor .chk{background:#fff;border:2px solid #2d2e5f;border-radius:10px;padding:8px 10px}.insfoot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding-top:12px;border-top:1.5px solid #ead9a4}.insfoot .chk{flex:1 1 240px;align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}.insfoot .chk input[type=checkbox],#ins-menor .chk input[type=checkbox]{width:22px;height:22px;min-width:22px;margin:1px 0 0;padding:0;flex:none;accent-color:#2d2e5f;cursor:pointer}#ins-menor .chk{align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}#ins-menor{grid-column:1/-1;background:#fff8e1;border-radius:10px;padding:10px}#ins-menor[hidden],#ins-lgpd[hidden]{display:none!important}.insess{display:grid;grid-template-columns:150px 120px 120px minmax(140px,1fr) 110px auto;gap:8px;align-items:end;margin:0 0 8px}.insperg{display:grid;grid-template-columns:minmax(160px,1fr) 160px auto;gap:8px;align-items:end;margin:0 0 8px;padding-bottom:8px;border-bottom:1px dashed #ead9a4}.insperg [data-ops]{grid-column:1/-1}.insadd{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:0 0 10px}.insw{overflow:auto}.inst{border-collapse:collapse;width:100%;min-width:720px;font-size:13px}.inst th,.inst td{border-bottom:1px solid #e2dcc8;padding:6px 8px;text-align:left;vertical-align:top}.inst th{color:#2d2e5f}.inst tr.off{opacity:.55}.inst .btn{margin:0 0 4px;padding:6px 8px;font-size:12px}html.soins nav,html.soins #authbtn,html.soins .vsel{display:none!important}html.soins [data-hhome]{cursor:default}@media(max-width:700px){.insduo,.insess{grid-template-columns:1fr 1fr}.insperg{grid-template-columns:1fr}.insfoot .btn{width:100%}}#insroot .inssecao{margin:18px 0 8px}#inscfg .insbts{display:flex;flex-wrap:wrap;gap:12px;flex:1 0 100%;align-items:center}#inscfg .insbts .btn{margin:0;align-self:center}#inscfg .insblk>p:last-child .btn{margin:0}.insmes{border:2px solid #2d2e5f;border-radius:12px;background:#fffdf8;margin:0 0 10px}.insmes-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;background:#f4ead0;border-radius:10px}.insmes[data-open] .insmes-bar{border-radius:10px 10px 0 0}.insmes-seta{width:36px;height:36px;flex:none;border:0;border-radius:8px;background:transparent;color:#2d2e5f;font:800 18px Nunito,sans-serif;cursor:pointer;padding:0}.insmes-seta::before{content:"▸"}.insmes[data-open] .insmes-seta::before{content:"▾"}.insmes-tog,.insmes-tit{flex:1;min-width:160px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:none;border:0;padding:4px 2px;margin:0;cursor:pointer;text-align:left;color:#2d2e5f;font:800 16px Nunito,sans-serif}.insmes-tit{cursor:default}.insmes-nome{font:800 16px Nunito,sans-serif;color:#2d2e5f}.insmes-qtd{font:700 13px Nunito,sans-serif;color:#6b6c85}.insmes-acts{margin-left:auto;display:flex;gap:6px;align-items:center}.insmes-acts .btn{margin:0;padding:6px 10px;font-size:13px;align-self:center}.insmes-corpo{padding:10px 10px 2px;overflow-x:auto}.insmes:not([data-open]) .insmes-corpo{display:none}.insmes-edit{margin:0;min-width:180px;flex:1}.insmes-edit input{margin:0}';
+    s.textContent = '.insvarias fieldset{min-width:0;margin:8px 0;border:0;padding:4px 0 12px}.insvarias legend{font-weight:800;padding:0 0 4px}.insvarias .chk{min-height:48px;gap:10px}.insvarias input{width:22px;height:22px;flex:none;margin:0;accent-color:#2d2e5f}.insvarias input:disabled+span{opacity:.6}#ins-erro{color:#a62825}.ins-confirmadas li{margin-bottom:12px}.insban{width:100%;max-height:240px;object-fit:cover;border-radius:12px;display:block;margin:0 0 12px}.inscomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.insblk{grid-column:1/-1}.insduo{grid-column:1/-1;display:grid;grid-template-columns:1fr 120px auto;gap:8px;align-items:end;margin:0 0 8px}.inshor{grid-column:1/-1;display:flex;flex-direction:column;gap:8px}.inshor .chk{background:#fff;border:2px solid #2d2e5f;border-radius:10px;padding:8px 10px}.insfoot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding-top:12px;border-top:1.5px solid #ead9a4}.insfoot .chk{flex:1 1 240px;align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}.insfoot .chk input[type=checkbox],#ins-menor .chk input[type=checkbox]{width:22px;height:22px;min-width:22px;margin:1px 0 0;padding:0;flex:none;accent-color:#2d2e5f;cursor:pointer}#ins-menor .chk{align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}#ins-menor{grid-column:1/-1;background:#fff8e1;border-radius:10px;padding:10px}#ins-menor[hidden],#ins-lgpd[hidden]{display:none!important}.insess{display:grid;grid-template-columns:150px 120px 120px minmax(140px,1fr) 110px auto;gap:8px;align-items:end;margin:0 0 8px}.insperg{display:grid;grid-template-columns:minmax(160px,1fr) 160px auto;gap:8px;align-items:end;margin:0 0 8px;padding-bottom:8px;border-bottom:1px dashed #ead9a4}.insperg [data-ops]{grid-column:1/-1}.insadd{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:0 0 10px}.insw{overflow:auto}.inst{border-collapse:collapse;width:100%;min-width:720px;font-size:13px}.inst th,.inst td{border-bottom:1px solid #e2dcc8;padding:6px 8px;text-align:left;vertical-align:top}.inst th{color:#2d2e5f}.inst tr.off{opacity:.55}.inst .btn{margin:0 0 4px;padding:6px 8px;font-size:12px}html.soins nav,html.soins #authbtn,html.soins .vsel{display:none!important}html.soins [data-hhome]{cursor:default}@media(max-width:700px){.insduo,.insess{grid-template-columns:1fr 1fr}.insperg{grid-template-columns:1fr}.insfoot .btn{width:100%}}#insroot .inssecao{margin:18px 0 8px}#inscfg .insbts{display:flex;flex-wrap:wrap;gap:12px;flex:1 0 100%;align-items:center}#inscfg .insbts .btn{margin:0;align-self:center}#inscfg .insblk>p:last-child .btn{margin:0}.insmes{border:2px solid #2d2e5f;border-radius:12px;background:#fffdf8;margin:0 0 10px}.insmes-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;background:#f4ead0;border-radius:10px}.insmes[data-open] .insmes-bar{border-radius:10px 10px 0 0}.insmes-seta{width:36px;height:36px;flex:none;border:0;border-radius:8px;background:transparent;color:#2d2e5f;font:800 18px Nunito,sans-serif;cursor:pointer;padding:0}.insmes-seta::before{content:"▸"}.insmes[data-open] .insmes-seta::before{content:"▾"}.insmes-tog,.insmes-tit{flex:1;min-width:160px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:none;border:0;padding:4px 2px;margin:0;cursor:pointer;text-align:left;color:#2d2e5f;font:800 16px Nunito,sans-serif}.insmes-tit{cursor:default}.insmes-nome{font:800 16px Nunito,sans-serif;color:#2d2e5f}.insmes-qtd{font:700 13px Nunito,sans-serif;color:#6b6c85}.insmes-acts{margin-left:auto;display:flex;gap:6px;align-items:center}.insmes-acts .btn{margin:0;padding:6px 10px;font-size:13px;align-self:center}.insmes-corpo{padding:10px 10px 2px;overflow-x:auto}.insmes:not([data-open]) .insmes-corpo{display:none}.insmes-edit{margin:0;min-width:180px;flex:1}.insmes-edit input{margin:0}';
     document.head.appendChild(s);
   }
   document.addEventListener('click', onClick);
