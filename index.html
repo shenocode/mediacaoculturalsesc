@@ -1314,7 +1314,7 @@ function relHintTexto(f,t,charts){
  return n+(n>1?' gráficos entram':' gráfico entra')+' depois das tabelas.';
 }
 function relFolhaCSS(){return `
-.rel-lanc{margin:0 0 14px;overflow:auto}
+.rel-lanc{margin:0 0 14px;min-width:0}.rel-ativacoes-tabela{max-width:100%;overflow-x:auto}
 .rel-lanc table{width:100%;border-collapse:collapse;min-width:640px}
 .rel-lanc th,.rel-lanc td{border:1px solid #e2dcc8;padding:6px 8px;text-align:left;vertical-align:middle;background:#fff}
 .rel-lanc th{background:#2d2e5f;color:#fff;font-size:13px}
@@ -1323,6 +1323,8 @@ function relFolhaCSS(){return `
 .rel-lanc input{width:100%;margin:0}
 .rel-lanc td.qtd{text-align:right;font-weight:800;width:110px}
 .rel-lanc tfoot td{font-weight:800;background:#fbf6ea;color:#2d2e5f}
+.rel-oficinas{margin-top:18px}.rel-oficinas h4{margin:0 0 4px}.rel-oficinas .rof-table{min-width:0;table-layout:fixed}.rof-table th:nth-child(1){width:31%}.rof-table th:nth-child(2){width:17%}.rof-table th:nth-child(3){width:19%}.rof-table td{overflow-wrap:anywhere}.rof-avulsa{background:#faf6eb;border:1px solid #e4dcc4;border-radius:8px;padding:10px;margin-top:10px}.rof-avulsa summary{color:#2d2e5f;font-weight:800;cursor:pointer}.rof-avulsa form{background:transparent;margin:0;padding:8px 0 0;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}.rof-avulsa button{justify-self:start}.rof-remover{background:none;border:0;color:#9d291e;text-decoration:underline;font:inherit;font-size:12px;cursor:pointer}
+@media(max-width:700px){.rel-oficinas{width:100%;max-width:100%}.rof-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.rof-table,.rof-table tbody{display:block}.rof-table tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;border:1px solid #e2dcc8;border-radius:8px;padding:8px;margin-bottom:8px}.rel-oficinas .rof-table td{display:block;border:0;padding:0;min-width:0}.rof-table .rof-nome,.rof-table td:last-child{grid-column:1/-1}.rof-table td:not(.rof-nome)::before{content:attr(data-col);display:block;font-size:12px;font-weight:800;color:#2d2e5f}.rof-avulsa form{grid-template-columns:minmax(0,1fr)}}
 .rel-sheet{background:#fff;color:#23243f;border:1px solid #e4dcc4;border-radius:12px;padding:22px 22px 28px;box-shadow:0 8px 24px rgba(45,46,95,.06);max-width:860px;overflow-x:auto}
 .rel-sheet header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}
 .rel-sheet header .ban{height:64px;width:auto;max-width:68%}
@@ -1379,7 +1381,35 @@ function relObsDia(kind,d,all){
  const s=all[d]||{};
  return kind==='esp'?(s.espObs||''):(s.grpObs||'');
 }
-function relLancamentoHTML(f,t){
+function relOfChave(nota){return 'painel-rel-oficinas-'+(MY||'local')+'-'+(nota||'novo')}
+function relOfLer(nota){try{const a=JSON.parse(localStorage.getItem(relOfChave(nota))||'[]');return Array.isArray(a)?a:[]}catch(e){return []}}
+function relOfGravar(nota,rows){try{localStorage.setItem(relOfChave(nota),JSON.stringify(rows));return true}catch(e){toast('Não foi possível guardar a oficina neste navegador.');return false}}
+function relOfNota(){return $('#rel-doc')?.dataset.nota||''}
+function relOfQtd(v){const s=String(v??'').trim();return /^\d+$/.test(s)&&Number.isSafeInteger(Number(s))?String(Number(s)):''}
+function relOfLinhas(f,t,nota){
+ const noPeriodo=d=>d&&d>=f&&d<=t, mapa=new Map();
+ (S.ideias||[]).forEach(i=>{
+  if(!i.id||!i.titulo||!ofNaCal(i)||!['Aprovada','Em piloto'].includes(ofLabel(i)))return;
+  ofOcorrencias(i).filter(noPeriodo).forEach(data=>{const id='p:'+i.id+':'+data;mapa.set(id,{id,data,nome:i.titulo,qtd:'',obs:''})});
+ });
+ relOfLer(nota).filter(x=>x&&typeof x.id==='string'&&noPeriodo(x.data)).forEach(x=>{
+  const a=mapa.get(x.id);if(a){a.qtd=relOfQtd(x.qtd);a.obs=String(x.obs||'');if(nota&&x.nome)a.nome=x.nome}
+  else if(x.manual||(nota&&x.nome))mapa.set(x.id,{...x,qtd:relOfQtd(x.qtd),obs:String(x.obs||'')});
+ });
+ return [...mapa.values()].sort((a,b)=>a.data.localeCompare(b.data)||a.nome.localeCompare(b.nome,'pt'));
+}
+function relOfFinal(rows){return rows.filter(r=>relOfQtd(r.qtd)!==''||String(r.obs||'').trim()!=='')}
+function relOfEntrada(f,t,nota){
+ const rows=relOfLinhas(f,t,nota).map(r=>`<tr data-rel-of-id="${esc(r.id)}" data-rel-of-nome="${esc(r.nome)}" data-rel-of-data="${esc(r.data)}"><td class=rof-nome data-col=Oficina><b>${esc(r.nome)}</b>${r.manual?' <small>(avulsa)</small> <button type=button class=rof-remover data-rel-of-remover>Remover</button>':''}</td><td class=rof-data data-col=Data>${esc(relData(r.data))}</td><td data-col=Participantes><input type=number min=0 step=1 inputmode=numeric data-rel-of=qtd aria-label="Participantes: ${esc(r.nome)}, ${esc(relData(r.data))}" value="${esc(r.qtd)}"></td><td data-col=Observações><input type=text maxlength=1000 data-rel-of=obs aria-label="Observações: ${esc(r.nome)}, ${esc(relData(r.data))}" value="${esc(r.obs)}"></td></tr>`).join('');
+ return `<section class=rel-oficinas id=rel-oficinas><h4>Oficinas agendadas no Programa Educativo</h4><p class=d>Nome e data vêm da programação do período. Preencha à mão os participantes e, se precisar, as observações. Linhas vazias não entram no relatório final.</p>${rows?`<table class=rof-table><thead><tr><th>Oficina</th><th>Data</th><th>Participantes</th><th>Observações</th></tr></thead><tbody>${rows}</tbody></table>`:'<p class=mut>Nenhuma oficina programada neste período.</p>'}<details class=rof-avulsa><summary>Cadastrar oficina manualmente</summary><form id=rel-of-avulsa><label>Nome da oficina<input name=nome required maxlength=160></label><label>Data<input name=data type=date min="${esc(f)}" max="${esc(t)}" required></label><label>Observações<input name=obs maxlength=1000></label><label>Participantes<input name=qtd type=number min=0 step=1 inputmode=numeric></label><button class="btn g" type=submit>Adicionar ao relatório</button></form></details></section>`;
+}
+function relOfSaida(rows){
+ const a=relOfFinal(rows);if(!a.length)return '';
+ return '<section data-sec=oficinas><h2>Oficinas agendadas no Programa Educativo</h2><table class=rdias><thead><tr><th>Oficina</th><th>Data</th><th>Participantes</th><th>Observações</th></tr></thead><tbody>'+a.map(r=>'<tr data-oficina-final><td>'+esc(r.nome)+'</td><td class=dia>'+esc(relData(r.data))+'</td><td class=qtd>'+esc(relOfQtd(r.qtd))+'</td><td class=obs>'+esc(String(r.obs||'').trim())+'</td></tr>').join('')+'</tbody></table></section>';
+}
+function relOfAtualizarEntrada(f,t,nota){const el=$('#rel-oficinas');if(el&&!el.contains(document.activeElement)&&!el.querySelector('details[open]'))el.outerHTML=relOfEntrada(f,t,nota)}
+function relOfAtualizarSaida(f,t,nota){const el=$('#rel-doc [data-of-saida]');if(el)el.innerHTML=relOfSaida(relOfLinhas(f,t,nota))}
+function relLancamentoHTML(f,t,nota){
  const all=relDiaAll();
  let tot=0;
  const rows=relDias(f,t).map(d=>{
@@ -1388,7 +1418,7 @@ function relLancamentoHTML(f,t){
   const obs=relObsDia('esp',d,all);
   return '<tr><td class=dia>'+esc(relData(d))+'</td><td class=sem>'+esc(relSemana(d))+'</td><td class=qtd><input type=number min=0 step=1 inputmode=numeric data-esp-qtd="'+esc(d)+'" aria-label="Pessoas em '+esc(relData(d))+'" value="'+n+'"></td><td><input type=text data-esp-obs="'+esc(d)+'" aria-label="Observação em '+esc(relData(d))+'" value="'+esc(obs)+'" placeholder="Observação"></td></tr>';
  }).join('');
- return '<b>Ativações livres do educativo</b><p class=d>Um número para cada dia do período. Sem registro, fica 0. A observação é livre — por exemplo, um dia fechado.</p><table><thead><tr><th>Data</th><th>Dia da semana</th><th>Pessoas</th><th>Observação</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><td colspan=2>Total</td><td class=qtd data-total>'+tot+'</td><td></td></tr></tfoot></table>';
+ return '<b>Ativações livres do educativo</b><p class=d>Um número para cada dia do período. Sem registro, fica 0. A observação é livre — por exemplo, um dia fechado.</p><div class=rel-ativacoes-tabela><table><thead><tr><th>Data</th><th>Dia da semana</th><th>Pessoas</th><th>Observação</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><td colspan=2>Total</td><td class=qtd data-total>'+tot+'</td><td></td></tr></tfoot></table></div>'+relOfEntrada(f,t,nota);
 }
 function relTabelaHTML(kind,f,t,titulo,all,map,oculto){
  const dias=relDias(f,t);
@@ -1480,7 +1510,7 @@ async function relCadBoot(){
  const c=$('#rcad');if(!c||!c.checked)return;
  try{await relCadCarregar(true);relMontarTela()}catch(er){c.checked=false;relUiSave();toast(ER(er))}
 }
-function relDocInner(f,t,campos,charts,vis){
+function relDocInner(f,t,campos,charts,vis,nota){
  const all=relDiaAll(),map=relGruposMap(relBase(f,t).re);
  const pies=relChartsSelecionados(f,t,charts);
  campos=campos||{};
@@ -1492,6 +1522,7 @@ function relDocInner(f,t,campos,charts,vis){
   +relBlocoTexto('intro',campos.intro,'Texto de abertura. Entra no PDF quando você escrever.')
   +relTabelaHTML('grp',f,t,campos.titGrp,all,map,!!(vis&&!vis.grp))
   +relTabelaHTML('esp',f,t,campos.titEsp,all,map,!!(vis&&!vis.esp))
+  +'<div data-of-saida>'+relOfSaida(relOfLinhas(f,t,nota))+'</div>'
   +relBusHTML(f,t,campos.titBus,!!(vis&&!vis.bus))
   +relBlocoTexto('livre',campos.livre,'Texto livre antes dos gráficos. Entra no PDF quando você escrever.')
   +'<section data-sec=graf'+(pies.length?'':' hidden')+'><h2 contenteditable="true" data-field=tit-graf>'+esc(campos.titGraf||REL_TIT['tit-graf'])+'</h2><div class=pies>'+pies.map(relPieHTML).join('')+'</div></section>'
@@ -1578,8 +1609,8 @@ function relMontarTela(opt){
  const p=relPeriodoOK();
  if(!p.ok){lanc.innerHTML='<p class=mut>'+esc(p.msg)+'</p>';doc.innerHTML='<p class=mut>'+esc(p.msg)+'</p>';doc.dataset.nota=nota;return}
  const marcado={grp:$('#rgrp')?$('#rgrp').checked:true,esp:$('#resp')?$('#resp').checked:true,cad:$('#rcad')?$('#rcad').checked:false,bus:$('#rbus')?$('#rbus').checked:true,cadItens:REL_CAD};
- lanc.innerHTML=relLancamentoHTML(p.f,p.t);
- doc.innerHTML=relDocInner(p.f,p.t,campos,relChartsUI()||relUiLoad().charts||{},marcado);
+ lanc.innerHTML=relLancamentoHTML(p.f,p.t,nota);
+ doc.innerHTML=relDocInner(p.f,p.t,campos,relChartsUI()||relUiLoad().charts||{},marcado,nota);
  doc.dataset.nota=nota;
  doc.dataset.periodo=p.f+'|'+p.t;
  relAplicarVis();
@@ -1598,7 +1629,7 @@ function relPrintHTML(){
  clone.querySelectorAll('[contenteditable]').forEach(el=>el.removeAttribute('contenteditable'));
  clone.querySelectorAll('[data-placeholder]').forEach(el=>{if(!relPlain(el))el.remove();else el.removeAttribute('data-placeholder')});
  clone.querySelectorAll('[hidden]').forEach(el=>el.remove());
- clone.querySelectorAll('table.rdias tbody tr').forEach(tr=>{const q=parseInt(String((tr.querySelector('td.qtd')||{}).textContent||'').replace(/\D/g,''),10)||0;if(q===0&&!relPlain(tr.querySelector('td.obs')))tr.remove()});
+ clone.querySelectorAll('table.rdias tbody tr:not([data-oficina-final])').forEach(tr=>{const q=parseInt(String((tr.querySelector('td.qtd')||{}).textContent||'').replace(/\D/g,''),10)||0;if(q===0&&!relPlain(tr.querySelector('td.obs')))tr.remove()});
  clone.querySelectorAll('.vazio').forEach(el=>el.classList.remove('vazio'));
  return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>'+esc(relPlain(doc.querySelector('[data-field=titulo]'))||'Relatório de mediação')+'</title><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800&display=swap" rel="stylesheet"><style>'+relPrintCSS()+'</style></head><body><div class=noprint><button type=button onclick="print()">Salvar como PDF</button></div><div class=rel-sheet>'+clone.innerHTML+'</div></body></html>';
 }
@@ -1646,12 +1677,13 @@ function relSnapshot(){
  });
  let totGrp=0,totEsp=0;
  Object.keys(dias).forEach(d=>{totGrp+=dias[d].grp;totEsp+=dias[d].esp});
+ const oficinas=p.ok?relOfFinal(relOfLinhas(p.f,p.t,relOfNota())):[];
  const bus=p.ok?relBusLinhas(p.f,p.t):{ta:0,tp:0},totBusAg=bus.ta,totBusPes=bus.tp;
  const cadLista=showCad?(REL_CAD||[]).map(m=>({owner:m.owner,nome:m.nome||'',email:m.email||'',texto:m.texto||'',ts:m.ts||0,criado:m.criado||m.ts||0,titulo:m.titulo||'',entry_id:m.entry_id||null})):[];
  const cadernos=showCad?relCadNoPeriodo(cadLista,p.f,p.t):[];
  const totCad=cadernos.filter(m=>String(m.texto||'').trim()).length;
  const membrosCad=new Set(cadernos.map(m=>String(m.owner||m.email||m.nome||''))).size;
- return Object.assign({de:p.f,ate:p.t,showGrp,showEsp,showBus,totBusAg,totBusPes,showCad,charts,dias,totGrp,totEsp,cadernos,totCad,membrosCad},campos);
+ return Object.assign({de:p.f,ate:p.t,showGrp,showEsp,showBus,totBusAg,totBusPes,showCad,charts,dias,totGrp,totEsp,oficinas,cadernos,totCad,membrosCad},campos);
 }
 function relResumo(snap){
  const partes=[];
@@ -1686,6 +1718,7 @@ function relAbrirPrep(i){
   });
   relDiaPut(all);
  }
+ if(!relOfGravar(i.id,Array.isArray(r.oficinas)?r.oficinas:[]))return;
  relMontarTela({nota:i.id,campos:{
   eye:r.eye||REL_TIT.eye,titulo:r.titulo||REL_TIT.titulo,intro:r.intro||'',livre:r.livre||'',
   titGrp:r.titGrp||REL_TIT['tit-grp'],titEsp:r.titEsp||REL_TIT['tit-esp'],titGraf:r.titGraf||REL_TIT['tit-graf'],titCad:r.titCad||REL_TIT['tit-cad']
@@ -1698,14 +1731,20 @@ const REP=()=>{
  const ok=de&&ate&&de<=ate;
  const vis=relVisDoUI(ui);
  const campos={eye:ui.eye||REL_TIT.eye,titulo:ui.titulo||REL_TIT.titulo,intro:ui.intro||'',livre:ui.livre||'',titGrp:ui.titGrp||REL_TIT['tit-grp'],titEsp:ui.titEsp||REL_TIT['tit-esp'],titGraf:ui.titGraf||REL_TIT['tit-graf'],titCad:ui.titCad||REL_TIT['tit-cad']};
- const doc=ok?relDocInner(de,ate,campos,ui.charts||{},vis):'<p class=mut>'+esc(de&&ate?'A data inicial precisa ser antes da final.':'Informe o período.')+'</p>';
- const lanc=ok?relLancamentoHTML(de,ate):'<p class=mut>Informe o período.</p>';
+ const doc=ok?relDocInner(de,ate,campos,ui.charts||{},vis,ui.nota):'<p class=mut>'+esc(de&&ate?'A data inicial precisa ser antes da final.':'Informe o período.')+'</p>';
+ const lanc=ok?relLancamentoHTML(de,ate,ui.nota):'<p class=mut>Informe o período.</p>';
  return '<div class=card><h3>Relatório para a gestão</h3><p class=d>Escolha o período. A tabela de ativações livres abre para o lançamento de cada dia. Depois, marque o que entra. O documento no fim da página é o mesmo que vai para o PDF: número, observação e texto se editam nele. A <a href="'+REL_PLANILHA+'" target=_blank rel=noopener>planilha da gestão</a> recebe as duas tabelas e os gráficos sozinha. Nela, De e Até escolhem o período da visualização; em branco mostra tudo.</p><div class="calbar relbar"><label>De<input type=date id=rf value="'+esc(de)+'"></label><label>Até<input type=date id=rt value="'+esc(ate)+'"></label><button type=button class="btn g" id=ratual>Atualizar grupos</button><button type=button class=btn id=rpdf>Gerar PDF</button><button type=button class=btn id=rs>Salvar na lista</button></div><div class=rel-lanc id=rel-lancamento>'+lanc+'</div>'+relCompHTML(ui,de,ate)+'<p class=mut>Clique no número, na observação ou nos títulos do documento para editar. Data e dia da semana seguem o período. “Atualizar grupos” recoloca a quantidade da primeira tabela a partir dos agendamentos realizados e mantém as observações. A planilha acompanha esses números sem gerar o PDF. As anotações da gestão ficam numa aba separada e não são apagadas.</p><div id=rel-doc class=rel-sheet data-nota="'+esc(ui.nota||'')+'" data-periodo="'+esc(de+'|'+ate)+'">'+doc+'</div></div><div class=card id=rel-arquivos style="margin-top:12px">'+relListaHTML()+'</div>';
 };
 document.addEventListener('change',async e=>{const t=e.target;if(t&&t.dataset&&t.dataset.an&&MY){try{await db.collection('data/users/'+MY).doc(t.dataset.an).set({texto:t.value});toast('Anotação salva (privada)')}catch(er){toast(ER(er))}}});
 document.addEventListener('click',async e=>{
  if(e.target.dataset&&e.target.dataset.dt2){const ta=e.target.previousElementSibling;if(!ta)return;const d=new Date().toLocaleDateString('pt-BR');ta.value+=(ta.value?'\n':'')+'['+d+'] ';ta.focus();return}
  const id=e.target.id;
+ const remover=e.target.closest?.('[data-rel-of-remover]');
+ if(remover&&isEd){
+  const nota=relOfNota(),p=relPeriodoOK(),row=remover.closest('tr[data-rel-of-id]'),all=relOfLer(nota);
+  if(!p.ok||!row)return;
+  if(relOfGravar(nota,all.filter(r=>!(r.manual&&r.id===row.dataset.relOfId)))){$('#rel-oficinas').outerHTML=relOfEntrada(p.f,p.t,nota);relOfAtualizarSaida(p.f,p.t,nota)}return;
+ }
  if(id=='ratual'){relAtualizarGrupos();return}
  const abrir=e.target.closest&&e.target.closest('[data-relopen]');
  if(abrir){
@@ -1725,7 +1764,7 @@ document.addEventListener('click',async e=>{
  const base={titulo:'Relatório '+fd(p.f)+' a '+fd(p.t),tipo:'Relatório semanal',prio:'Normal',data:p.t,de:p.f,ate:p.t,texto:relResumo(snap),rel:snap,status:'Resolvida',ts:Date.now()};
  if(prev&&prev.pdf)base.pdf=prev.pdf;
  const bt=$('#rs');if(bt)bt.disabled=true;
- try{await db.collection('notas').doc(nid).set(base);if(doc)doc.dataset.nota=nid;if(prev)Object.assign(prev,base);else{S.notas=S.notas||[];S.notas.push(Object.assign({id:nid},base))}relUiSave();relListaDraw()}
+ try{await db.collection('notas').doc(nid).set(base);if(doc){if(!doc.dataset.nota&&relOfGravar(nid,snap.oficinas))relOfGravar('',relOfLer('').filter(r=>r.data<p.f||r.data>p.t));doc.dataset.nota=nid}if(prev)Object.assign(prev,base);else{S.notas=S.notas||[];S.notas.push(Object.assign({id:nid},base))}relUiSave();relListaDraw()}
  catch(er){if(bt)bt.disabled=false;toast(ER(er));return}
  if(!assets){if(bt)bt.disabled=false;toast('Relatório salvo. O envio de arquivos está indisponível, então o PDF não foi arquivado.');return}
  toast('Relatório salvo. Arquivando o PDF…');
@@ -1733,8 +1772,25 @@ document.addEventListener('click',async e=>{
  catch(er){toast('Relatório salvo. Não foi possível arquivar o PDF. '+((er&&er.message)||''))}
  if(bt)bt.disabled=false;
 });
+document.addEventListener('submit',e=>{
+ const form=e.target.closest?.('#rel-of-avulsa');if(!form)return;
+ e.preventDefault();if(!isEd)return;
+ const p=relPeriodoOK(),nota=relOfNota(),nome=form.elements.nome.value.trim(),data=form.elements.data.value,raw=form.elements.qtd.value,qtd=relOfQtd(raw),obs=form.elements.obs.value.trim();
+ if(!p.ok||!nome||data<p.f||data>p.t||!data)return toast('Informe o nome e uma data dentro do período do relatório.');
+ if(raw!==''&&qtd==='')return toast('Informe um número inteiro de participantes ou deixe em branco.');
+ const all=relOfLer(nota);all.push({id:'m:'+crypto.randomUUID(),manual:true,nome,data,qtd,obs});
+ if(!relOfGravar(nota,all))return;
+ $('#rel-oficinas').outerHTML=relOfEntrada(p.f,p.t,nota);relOfAtualizarSaida(p.f,p.t,nota);toast('Oficina avulsa adicionada ao relatório.');
+});
 document.addEventListener('input',e=>{
  const t=e.target;if(!t)return;
+ if(t.dataset?.relOf&&isEd){
+  const p=relPeriodoOK(),nota=relOfNota(),tr=t.closest('tr[data-rel-of-id]');if(!p.ok||!tr)return;
+  const {relOfId:id,relOfNome:nome,relOfData:data}=tr.dataset,all=relOfLer(nota),j=all.findIndex(x=>x.id===id);
+  const qtd=relOfQtd(tr.querySelector('[data-rel-of=qtd]').value),obs=tr.querySelector('[data-rel-of=obs]').value;
+  const next={...(all[j]||{}),id,nome,data,qtd,obs};if(j<0)all.push(next);else all[j]=next;
+  if(relOfGravar(nota,all))relOfAtualizarSaida(p.f,p.t,nota);return;
+ }
  if(t.dataset&&t.dataset.espQtd){
   const d=t.dataset.espQtd,n=relNum(t.value);
   relDiaPatch(d,{esp:n});
@@ -2635,7 +2691,7 @@ S.acessos=[];if(isEd&&user&&user.listarAcessos){try{S.acessos=(await user.listar
 realEd=isEd;realMember=MEMBER;realMY=MY;window.__logEd=()=>!!isEd;window.__logGestorAg=()=>GESTOR_AG&&CUR==='agendamentos';if(window.LOG)LOG.ligar({db:()=>db,visitas:agLista,agendsup:()=>S.agendsup||[],lerAcomp:id=>window.painelContatoAcomp(id),salvarAcomp:(id,nome,fone)=>window.painelSalvarAcomp(id,nome,fone),cfg:()=>(S.cfg||{}).logistica||{},draw:()=>{try{draw('agendamentos')}catch(e){}},toast,ask});
 if(window.INS)INS.ligar({db:()=>db,assets:()=>assets,cfg:()=>(S.cfg||{}).inscricao||null,lista:()=>S.inscricoes||[],galeria:()=>S.galeria||[],toast,ask,isEd:()=>!!isEd});
 navR();$('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;SH=!!(MOV()&&b.closest('.sub'));if(b.dataset.menu){NM=!NM;navR();return}if(b.dataset.mural){if(NM){NM=false;navR()}return}if(NM){NM=false}if(b.dataset.g){NP=b.dataset.g;show(GR[NP].items[0][0])}else if(b.dataset.t){if(b.dataset.np)NP=b.dataset.np;show(b.dataset.t)}};
-(SOVIS||SOINS?[]:SOGAL?['galeria']:Object.keys(CFG).filter(c=>c!='conteudo'&&(c!='notas'||isEd))).forEach(c=>db.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>({id:d.id,...d.data()}));draw(c);if(c=='galeria'&&CUR=='ideias'){cotFill();capRefresh()}if(c=='cartas'&&CUR=='cartas')drawC();if(c=='equipe')people();if(CUR=='home')drawH();if(['equipe','trocas','domingos'].includes(c)){if(CUR=='time')drawT();if(CUR=='escala'||CUR=='time')drawEscalaCal()}dash();cal();if(c=='obras')modal();if(c=='anotobras'){obraNotes();if(CUR=='obras')draw('obras')}if(c=='extras'){if(MY)muDraw();const mb=document.querySelector('[data-mural]');if(mb){const n=MY?muN():0;mb.innerHTML=LAPIS+(n?'<b>'+n+'</b>':'')}}if(c=='notas'){migrarNotasMural();if(CUR=='ata')ataDraw()}if(CUR=='obras'&&['anotobras','obras'].includes(c)&&$('#trilhas')&&!$('#trilhas').hidden)drawTr();if(c=='equipe'){fillEsc();if(CUR=='estudos')drawPausa()}if((c=='equipe'||c=='trocas')&&$('#l-domingos'))draw('domingos');if(['equipe','trocas','domingos','agendamentos'].includes(c))initMeds(document);if(c=='agendamentos'){bkM();abrirFichaLink()}if(c=='notas')relListaDraw();if((c=='agendamentos'||c=='ideias')&&CUR=='notas')relSyncNums()}));if(isEd&&!SOGAL&&!SOVIS&&!SOINS){db.collection('agendsup').onSnapshot(s=>{S.agendsup=s.docs.map(d=>({id:d.id,...d.data()}))},()=>{});db.collection('inscricoes').onSnapshot(s=>{S.inscricoes=s.docs.map(d=>({id:d.id,...d.data()}));if(CUR=='inscricoes'&&window.INS)INS.desenhaLista()});relDiasLigar()}
+(SOVIS||SOINS?[]:SOGAL?['galeria']:Object.keys(CFG).filter(c=>c!='conteudo'&&(c!='notas'||isEd))).forEach(c=>db.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>({id:d.id,...d.data()}));draw(c);if(c=='galeria'&&CUR=='ideias'){cotFill();capRefresh()}if(c=='cartas'&&CUR=='cartas')drawC();if(c=='equipe')people();if(CUR=='home')drawH();if(['equipe','trocas','domingos'].includes(c)){if(CUR=='time')drawT();if(CUR=='escala'||CUR=='time')drawEscalaCal()}dash();cal();if(c=='obras')modal();if(c=='anotobras'){obraNotes();if(CUR=='obras')draw('obras')}if(c=='extras'){if(MY)muDraw();const mb=document.querySelector('[data-mural]');if(mb){const n=MY?muN():0;mb.innerHTML=LAPIS+(n?'<b>'+n+'</b>':'')}}if(c=='notas'){migrarNotasMural();if(CUR=='ata')ataDraw()}if(CUR=='obras'&&['anotobras','obras'].includes(c)&&$('#trilhas')&&!$('#trilhas').hidden)drawTr();if(c=='equipe'){fillEsc();if(CUR=='estudos')drawPausa()}if((c=='equipe'||c=='trocas')&&$('#l-domingos'))draw('domingos');if(['equipe','trocas','domingos','agendamentos'].includes(c))initMeds(document);if(c=='agendamentos'){bkM();abrirFichaLink()}if(c=='notas')relListaDraw();if((c=='agendamentos'||c=='ideias')&&CUR=='notas')relSyncNums();if(c=='ideias'&&CUR=='notas'){const p=relPeriodoOK(),nota=relOfNota();if(p.ok){relOfAtualizarEntrada(p.f,p.t,nota);relOfAtualizarSaida(p.f,p.t,nota)}}}));if(isEd&&!SOGAL&&!SOVIS&&!SOINS){db.collection('agendsup').onSnapshot(s=>{S.agendsup=s.docs.map(d=>({id:d.id,...d.data()}))},()=>{});db.collection('inscricoes').onSnapshot(s=>{S.inscricoes=s.docs.map(d=>({id:d.id,...d.data()}));if(CUR=='inscricoes'&&window.INS)INS.desenhaLista()});relDiasLigar()}
 if(MY&&!SOGAL)db.collection('data/users/'+MY).onSnapshot(q=>{S.anot={};S.cad=[];S.cads={};S.resumos=[];S.semanas=[];S.fav={};S.seen={};CADL=1;q.docs.forEach(d=>{const x=d.data()||{};if(d.id.startsWith('seen-'))S.seen[d.id.slice(5)]=1;else if(d.id.startsWith('fav-'))S.fav[d.id.slice(4)]=1;else if(d.id.startsWith('res-'))S.resumos.push({id:d.id,...x});else if(d.id.startsWith('sem-'))S.semanas.push({id:d.id,titulo:x.titulo||'',texto:x.texto||'',ts:x.ts||0,criado:x.criado||x.ts||0,caderno:x.caderno||CAD_SEMANA});else if(d.id.startsWith('cad-'))S.cads[d.id]={texto:x.texto||'',titulo:x.titulo||'',icone:x.icone||'',ts:x.ts||0,apagado:x.apagado?1:0};else if(d.id.startsWith('n-'))S.cad.push({id:d.id,...x});else S.anot[d.id]=x.texto||''});if(!AN1){AN1=1;draw('equipe')}if(!FB1){FB1=1;setTimeout(syncFav,4000)}drawCad();if(CUR=='home')drawH();if(CUR=='obras')draw('obras');if(OPEN!=null)modal()},()=>{CADL=1;drawCad()});
 if(!SOGAL&&!SOVIS&&!SOINS)db.collection('config').onSnapshot(q=>{const next={};q.docs.forEach(d=>next[d.id]=d.data());S.cfg=next;if(window.LOG&&LOG.cfgChegou)LOG.cfgChegou();wa();dash();if(CUR=='home')drawH();if(CUR=='ideias')draw('ideias');relListaDraw();if(CUR=='obras'&&$('#trilhas')&&!$('#trilhas').hidden)drawTr();if(window.INS)INS.cfgChegou()},()=>{});
 if(SOVIS||SOINS||SOGAL){for(let tent=0;tent<3;tent++){try{const wDoc=await db.collection('config').doc('whats').get();S.cfg={...(S.cfg||{}),whats:(wDoc&&wDoc.exists?wDoc.data():null)||{}};break}catch(e){if(tent<2)await new Promise(r=>setTimeout(r,1500*(tent+1)))}}wa()}
