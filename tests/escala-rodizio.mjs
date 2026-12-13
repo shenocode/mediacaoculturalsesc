@@ -17,7 +17,7 @@ for (const trecho of [
 ]) assert.ok(s.includes(trecho), 'ligação: ' + trecho);
 
 // Comportamento do helper com um cadastro fictício no formato da migração
-const bloco = s.slice(s.indexOf('function rotTurno'), s.indexOf('function ajusteTurno'));
+const bloco = s.slice(s.indexOf('function rotTurno'), s.indexOf('function defTurno'));
 const env = {
   ymd: d => d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2),
   WK: ['dom','seg','ter','qua','qui','sex','sab'],
@@ -25,8 +25,8 @@ const env = {
 runInNewContext(bloco + '\nthis.f = rotTurno;', env);
 const rot = {
   ini: '2026-12-14',
-  a: {dom:'9h15-15h30', seg:'', ter:'', qua:'8h-17h', qui:'8h-17h', sex:'8h-17h', sab:'9h15-18h15'},
-  b: {dom:'', seg:'', ter:'8h-17h30', qua:'8h-17h30', qui:'8h-17h30', sex:'8h-17h30', sab:'9h15-13h15 · 1/2'},
+  a: {dom:'9h15-18h15', seg:'', ter:'', qua:'8h-17h', qui:'8h-17h', sex:'8h-17h', sab:'9h15-18h15'},
+  b: {dom:'', seg:'', ter:'8h-18h', qua:'8h-18h', qui:'8h-18h', sex:'8h-18h', sab:'9h15-13h15 · 1/2'},
   excecoes: {'2026-12-24':'', '2026-12-25':'', '2026-12-31':'', '2027-01-01':''},
 };
 const m = {nome:'Sheila Rocha', rot};
@@ -37,15 +37,15 @@ assert.equal(f(m, D('2026-12-14')), '', 'segunda A: folga');
 assert.equal(f(m, D('2026-12-15')), '', 'terça A: folga da She');
 assert.equal(f(m, D('2026-12-16')), '8h-17h', 'quarta A');
 assert.equal(f(m, D('2026-12-19')), '9h15-18h15', 'sábado A cheio');
-assert.equal(f(m, D('2026-12-20')), '9h15-15h30', 'domingo A');
-assert.equal(f(m, D('2026-12-22')), '8h-17h30', 'terça B com 30 min a mais');
+assert.equal(f(m, D('2026-12-20')), '9h15-18h15', 'domingo A de 8h');
+assert.equal(f(m, D('2026-12-22')), '8h-18h', 'terça B com 1h a mais');
 assert.equal(f(m, D('2026-12-24')), '', 'exceção 24/12: folga');
 assert.equal(f(m, D('2026-12-25')), '', 'exceção 25/12: folga');
 assert.equal(f(m, D('2026-12-26')), '9h15-13h15 · 1/2', 'sábado B meio período');
 assert.equal(f(m, D('2026-12-28')), '', 'semana de 28/12 volta ao padrão A');
 assert.equal(f(m, D('2026-12-30')), '8h-17h', 'quarta de 30/12 é semana A');
 assert.equal(f(m, D('2027-01-01')), '', 'exceção 01/01: folga');
-assert.equal(f(m, D('2027-01-05')), '8h-17h30', 'semana de 04/01 é B');
+assert.equal(f(m, D('2027-01-05')), '8h-18h', 'semana de 04/01 é B');
 assert.equal(f(m, D('2027-01-11')), '', 'semana de 11/01 é A');
 
 // pt() entende o turno com o sufixo "· 1/2" (faixa cinza no horário certo)
