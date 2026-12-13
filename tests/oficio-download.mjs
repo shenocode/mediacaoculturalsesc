@@ -7,7 +7,11 @@ const v={id:'fixture',data:'2027-01-05',escola:'Grupo ficticio',alunos:'36',seri
 const pdf=x=>new TextDecoder().decode(ctx.OficioDownload.pdf(x));
 const um=pdf([v]);assert.match(um,/05\/01\/2027/);assert.match(um,/12:10/);assert.match(um,/14:40/);assert.match(um,/\/Count 1/);
 assert.doesNotMatch(um,/CONTATOSIGILOSO|NOTASINTERNAS|EXTRANAOAPROVADO|DADOSMEDICOS|CONTATODOMOTORISTA|17:59/);
-assert.match(um,/agendamentoexposicao\.piracicaba@sescsp\.org\.br/);assert.match(um,/127\.5 758 Tm/);assert.match(um,/Assinatura \| Sesc Piracicaba/);assert.match(um,/Grupo ficticio/);assert.match(um,/Total de pessoas: 36/);assert.match(um,/11 a 13 anos/);assert.match(um,/Pessoa responsavel de teste/);
+assert.match(um,/agendamentoexposicao\.piracicaba@sescsp\.org\.br/);assert.match(um,/127\.5 668 Tm/);
+assert.match(um,/\/Subtype \/Image \/Width 160 \/Height 80/);
+assert.match(um,/\[\/ASCIIHexDecode \/FlateDecode\]/);
+assert.match(um,/\/XObject << \/Im1 /);
+assert.match(um,/q 52 0 0 26 53 660 cm \/Im1 Do Q/);assert.match(um,/Assinatura \| Sesc Piracicaba/);assert.match(um,/Grupo ficticio/);assert.match(um,/Total de pessoas: 36/);assert.match(um,/11 a 13 anos/);assert.match(um,/Pessoa responsavel de teste/);
 assert.doesNotMatch(pdf([{...v,alunos:'',resp:'',serie:''}]),/Total de pessoas:|chega com o grupo:/);
 assert.match(pdf([v,{...v,transporte:'Transporte próprio'}]),/\/Count 2/);
 for(const status of ['Solicitado','Confirmado','Cancelado','Realizado']) assert.throws(()=>pdf([{...v,status}]),/Agendado/);
