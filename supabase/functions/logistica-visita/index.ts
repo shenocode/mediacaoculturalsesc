@@ -19,6 +19,7 @@ const TIPOS = new Set([
 
 const OCUPA = new Set(["Solicitado", "Agendado", "Confirmado", "Realizado", "A conferir"]);
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+const JANELA_PUBLICA_MIN = 90;
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 type Ponto = { lat: number; lng: number; endereco: string };
@@ -172,6 +173,45 @@ function linkFicha(req: Request, id: string) {
   return origin + path + "?ficha=" + encodeURIComponent(id) + "#agendamentos";
 }
 
+
+// Regras da solicitação pública em Piracicaba. Não se aplicam a calcular/confirmar.
+function domingoPascoaUtc(ano: number): number {
+  const a = ano % 19, b = Math.floor(ano / 100), c = ano % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;
+  return Date.UTC(ano, Math.floor(n / 31) - 1, n % 31 + 1);
+}
+
+function hojePiracicaba(agora = new Date()): string {
+  const p = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(agora);
+  const parte = (tipo: string) => p.find((x) => x.type === tipo)?.value || "";
+  return `${parte("year")}-${parte("month")}-${parte("day")}`;
+}
+
+function erroDataPublica(dia: string, onibus: boolean): string {
+  const data = new Date(dia + "T12:00:00Z");
+  if (!DIA.test(dia) || !Number.isFinite(data.getTime()) || data.toISOString().slice(0, 10) !== dia) return "Informe uma data válida.";
+  if (dia < hojePiracicaba()) return "Essa data já passou.";
+  const dow = data.getUTCDay();
+  if (!onibus) return dow === 1 ? "Às segundas não há visita." : "";
+  if (dow === 0 || dow === 1 || dow === 6) return "Com ônibus do Sesc, as visitas não acontecem às segundas, sábados e domingos.";
+  // Fechamento do ônibus em 2027; segunda já é bloqueada. Cinzas não entra.
+  if (dia === "2027-02-09") return "Com ônibus do Sesc, as visitas não acontecem no Carnaval.";
+  // 09/07: SP, Lei 9.497/97; 13/06 e 08/12: Piracicaba, Leis 1.925/72 e 1.470/67.
+  const fixos = ["01-01", "04-21", "05-01", "06-13", "07-09", "09-07", "10-12", "11-02", "11-15", "11-20", "12-08", "12-25"];
+  const pascoa = domingoPascoaUtc(data.getUTCFullYear());
+  // Paixão de Cristo e Corpus Christi: Lei municipal 1.470/67.
+  const moveis = [-2, 60].map((off) => new Date(pascoa + off * 86400000).toISOString().slice(0, 10));
+  if (fixos.includes(dia.slice(5)) || moveis.includes(dia)) return "Com ônibus do Sesc, as visitas não acontecem em feriados.";
+  return "";
+}
+
+function erroLotacaoPublica(valor: unknown): string {
+  const n = typeof valor === "number" ? valor : (typeof valor === "string" && /^\d+$/.test(valor.trim()) ? Number(valor) : NaN);
+  return Number.isInteger(n) && n >= 30 && n <= 44 ? "" : "Para usar o ônibus do Sesc, informe de 30 a 44 pessoas.";
+}
 
 function lgpdOk(v: unknown) {
   return v === true || v === "true" || v === "sim" || v === "1";
@@ -385,14 +425,14 @@ function ocupa(v: Visita) {
 /** Um horário só está livre se a visita inteira (durPadrao) couber sem cruzar a
  * reserva, do início ao fim real dela. Pode encostar no limite (uma termina
  * 14:30, a outra começa 14:30). Vale para ônibus e transporte próprio. */
-export function ocupaHorario(v: Visita, hora: string, durPadrao: number) {
+export function ocupaHorario(v: Visita, hora: string, durPadrao: number, durNova = durPadrao) {
   if (!ocupa(v)) return false;
   const slot = toMin(hora);
   const ini = toMin(v.hora);
   if (slot == null || ini == null) return false;
   let fimV = toMin(v.fim);
   if (fimV == null || fimV <= ini) fimV = ini + durPadrao;
-  return slot < fimV && ini < slot + durPadrao;
+  return slot < fimV && ini < slot + durNova;
 }
 
 function onibus(v: Visita) {
@@ -478,7 +518,31 @@ function cidadeDe(endereco: string) {
   return "";
 }
 
-async function geocode(key: string, endereco: string, perto?: Ponto | null): Promise<Ponto | null> {
+type TerritorioEmbarque = "piracicaba" | "outro-municipio" | "conferir";
+type ResultadoGeo = {
+  partial_match?: boolean;
+  geometry?: { location?: { lat: number; lng: number } };
+  address_components?: { types?: string[]; long_name?: string; short_name?: string }[];
+};
+
+// Consome a resposta que já existe, sem exigir número convencional (S/N e km
+// são endereços legítimos). Não reutiliza nem armazena componentes entre pedidos.
+function classificarTerritorio(resultados: ResultadoGeo[], cep: string): TerritorioEmbarque {
+  const digitos = (v: string) => v.replace(/\D/g, "");
+  const esperado = digitos(cep);
+  if (esperado.length !== 8 || resultados.length !== 1 || resultados[0].partial_match) return "conferir";
+  const partes = resultados[0].address_components || [];
+  const parte = (tipo: string) => partes.find((p) => p.types?.includes(tipo));
+  const municipio = parte("administrative_area_level_2") || parte("locality");
+  const nome = municipio?.long_name?.trim().toLowerCase();
+  const uf = parte("administrative_area_level_1")?.short_name;
+  if (!nome || !uf || parte("country")?.short_name !== "BR" || digitos(parte("postal_code")?.long_name || "") !== esperado) return "conferir";
+  return nome === "piracicaba" && uf === "SP" ? "piracicaba" : "outro-municipio";
+}
+
+// Gancho opcional para a conferência numa futura revisão do fluxo público.
+// Sem resposta nova (cache, indisponibilidade), não há classificação segura.
+async function geocode(key: string, endereco: string, perto?: Ponto | null, observar?: (resultados: ResultadoGeo[]) => void): Promise<Ponto | null> {
   const bias = perto ? `${perto.lat.toFixed(2)},${perto.lng.toFixed(2)}` : "";
   const k = endereco.trim().toLowerCase() + "|" + bias;
   if (geoCache.has(k)) return geoCache.get(k) || null;
@@ -493,7 +557,8 @@ async function geocode(key: string, endereco: string, perto?: Ponto | null): Pro
   }
   u.searchParams.set("key", key);
   const r = await fetch(u);
-  const j = await r.json().catch(() => null) as { results?: { geometry?: { location?: { lat: number; lng: number } } }[] } | null;
+  const j = await r.json().catch(() => null) as { results?: ResultadoGeo[] } | null;
+  if (observar) observar(j?.results || []);
   const loc = j?.results?.[0]?.geometry?.location;
   const p = loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lng) ? { lat: loc.lat, lng: loc.lng, endereco } : null;
   geoCache.set(k, p);
@@ -644,6 +709,7 @@ export async function calcularUm(
   ignoreId: string,
   foraDaLista = false,
   op: { estendida?: boolean; voltaLimite?: string; saidaSesc?: string } = {},
+  durJanela = cfg.durPadrao,
 ): Promise<Resultado> {
   const H = toMin(hora);
   if (H == null) return vazio({ motivo: "Escolha um horário da lista." });
@@ -654,7 +720,7 @@ export async function calcularUm(
   const mesma = visitas.some((v) => v.id === ignoreId && v.data === dia && v.hora === hora);
   if (!foraDaLista && !mesma && !lista.includes(hora)) return vazio({ motivo: "Esse horário não está aberto neste dia." });
   const outras = visitas.filter((v) => v.data === dia && v.id !== ignoreId);
-  if (outras.some((v) => ocupaHorario(v, hora, cfg.durPadrao))) {
+  if (outras.some((v) => ocupaHorario(v, hora, cfg.durPadrao, durJanela))) {
     return vazio({ motivo: "Esse horário já está reservado." });
   }
   if (transporte !== "Ônibus do Sesc") {
@@ -906,13 +972,33 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   } catch {
     return json({ error: "Não foi possível ler o envio." }, 400);
   }
-  const acao = texto(body.acao, 20);
+  const acaoPedido = texto(body.acao, 20);
+  const versaoPublica2 = acaoPedido === "enviar_v2";
+  const abrirPublico = acaoPedido === "abrir_publico";
+  const acao = versaoPublica2 ? "enviar" : abrirPublico ? "abrir" : acaoPedido;
+  const janelaLegado = Deno.env.get("LOGISTICA_FORMULARIO_LEGADO") === "on";
   const dia = texto(body.data, 10);
   if (dia && !DIA.test(dia)) return json({ error: "Informe a data." }, 400);
 
-  const { data: cfgRow } = await admin.from("docs").select("data").eq("path", "config").eq("id", "logistica").maybeSingle();
+  if (acao === "enviar" || acao === "viaveis") {
+    const erro = erroDataPublica(dia, acao === "viaveis" || body.transporte === "Ônibus do Sesc");
+    if (erro) return json({ error: erro + " Escolha outra data." }, 400);
+    if ((acao === "viaveis" || body.transporte === "Ônibus do Sesc") &&
+        (acao === "enviar" || (body.alunos != null && body.alunos !== ""))) {
+      const lotacao = erroLotacaoPublica(body.alunos);
+      if (lotacao) return json({ error: lotacao }, 400);
+    }
+    if (acao === "enviar" && body.ciencia !== true && (versaoPublica2 || !janelaLegado || body.ciencia !== undefined)) {
+      return json({ error: "Marque a declaração de ciência antes de enviar. Se a caixa não aparecer, recarregue o formulário." }, 400);
+    }
+  }
+
+  const { data: cfgRow, error: erroConfig } = await admin.from("docs").select("data").eq("path", "config").eq("id", "logistica").maybeSingle();
   const cfg = cfgDe((cfgRow?.data || null) as Record<string, unknown> | null);
-  const { data: rows } = await admin.from("docs").select("id,data").eq("path", "agendamentos").limit(5000);
+  const { data: rows, error: erroAgenda } = await admin.from("docs").select("id,data").eq("path", "agendamentos").limit(5000);
+  if ((abrirPublico || acao === "viaveis" || acao === "enviar") && (erroConfig || erroAgenda || !Array.isArray(rows))) {
+    return json({ error: "Não foi possível conferir a agenda agora. Tente novamente mais tarde." }, 503);
+  }
   const visitas = (rows || []).map((row) => visitaDe(String(row.id), (row.data || {}) as Record<string, unknown>)).filter((v): v is Visita => !!v);
 
   let key = "";
@@ -922,14 +1008,17 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   if (acao === "abrir") {
     const lista = dia ? horariosDia(cfg, dia) : cfg.horarios;
     const doDia = dia ? visitas.filter((v) => v.data === dia) : [];
+    const durJanela = abrirPublico ? JANELA_PUBLICA_MIN : cfg.durPadrao;
     return json({
       permanenciaEstendida: true,
-      horarios: lista.map((hora) => ({ hora, ocupado: doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao)) })),
-      disponiveis: lista.filter((hora) => !doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao))),
+      horarios: lista.map((hora) => ({ hora, ocupado: doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao, durJanela)) })),
+      disponiveis: lista.filter((hora) => !doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao, durJanela))),
       durPadrao: cfg.durPadrao,
       durMin: cfg.durMin,
       margem: cfg.margem,
       lotacao: cfg.lotacao,
+      formularioPublicoV2: true,
+      ...(abrirPublico ? { janelaConflitoPublica: JANELA_PUBLICA_MIN } : {}),
       mapa: key.length >= 20 && !!cfg.enderecoSesc,
     });
   }
@@ -1041,7 +1130,7 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   const transporte = body.transporte === "Ônibus do Sesc" ? "Ônibus do Sesc" : "Transporte próprio";
   const enderecos = Array.isArray(body.enderecos) ? body.enderecos.map((x) => texto(x, 180)).filter(Boolean).slice(0, 4) : [];
   const alunos = texto(body.alunos, 6);
-  const ignoreId = texto(body.ignoreId, 40);
+  const ignoreId = acao === "calcular" ? texto(body.ignoreId, 40) : "";
   const opExt = {
     estendida: body.estendida === true || body.estendida === "true" || body.estendida === "1" || body.estendida === "sim" || body.estendida === "on",
     voltaLimite: normHora(body.voltaLimite) || texto(body.voltaLimite, 5),
@@ -1058,13 +1147,13 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   if (acao === "viaveis") {
     const listaV = horariosDia(cfg, dia);
     const doDiaV = visitas.filter((v) => v.data === dia);
-    const livresV = listaV.filter((h) => !doDiaV.some((v) => ocupaHorario(v, h, cfg.durPadrao)));
+    const livresV = listaV.filter((h) => !doDiaV.some((v) => ocupaHorario(v, h, cfg.durPadrao, JANELA_PUBLICA_MIN)));
     if (!enderecos.length) return json({ viaveis: livresV, calculado: false });
     const viaveis: string[] = [];
     const inviaveis: Record<string, string> = {};
     let calculado = true;
     for (const h of livresV) {
-      const r = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, "Ônibus do Sesc", "", false, opExt);
+      const r = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, "Ônibus do Sesc", "", false, opExt, JANELA_PUBLICA_MIN);
       if (r.ok) viaveis.push(h);
       else if (r.pendente) { viaveis.push(h); calculado = false; }
       else inviaveis[h] = r.motivo || "O ônibus não chega a tempo neste horário.";
@@ -1076,12 +1165,13 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   const foraDaLista = acao === "calcular" && body.horarioLivre === true
     ? await horarioLivreSupervisao(admin, req)
     : false;
-  const resultado = await calcularUm(key, cfg, visitas, dia, hora, enderecos, alunos, transporte, ignoreId, foraDaLista, opExt);
+  const durJanela = acao === "enviar" ? JANELA_PUBLICA_MIN : cfg.durPadrao;
+  const resultado = await calcularUm(key, cfg, visitas, dia, hora, enderecos, alunos, transporte, ignoreId, foraDaLista, opExt, durJanela);
   const alternativas: string[] = [];
   if (transporte === "Ônibus do Sesc" && !resultado.ok && !resultado.pendente) {
     for (const h of horariosDia(cfg, dia)) {
       if (h === hora) continue;
-      const alt = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, transporte, ignoreId);
+      const alt = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, transporte, ignoreId, false, {}, durJanela);
       if (alt.ok) alternativas.push(h);
     }
   }
@@ -1140,22 +1230,22 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
     extensaoMotivo: opExt.estendida ? resultado.extensaoMotivo : "",
     extensaoMax: opExt.estendida ? resultado.extensaoMax : "",
   };
-  const { error } = await admin.from("docs").insert({ path: "agendamentos", id, data: ficha });
-  if (error) return json({ error: "Não foi possível enviar a solicitação. Tente de novo." }, 500);
-
-  // Contato de quem acompanha o grupo: fica em agendsup, restrito à supervisão
-  // (mesma regra de privacidade do contato da permanência estendida).
+  // Um único INSERT grava a ficha e o contato restrito juntos. Nenhum e-mail
+  // sai se a gravação falhar. Formulários antigos ainda podem omitir os dois campos.
   const acompNome = texto(body.acompNome, 160);
   const acompFone = texto(body.acompFone, 50);
-  if (acompNome || acompFone) {
-    const { error: acompErr } = await admin.from("docs").upsert({
-      path: "agendsup",
-      id,
-      updated_at: new Date().toISOString(),
-      data: { agendamento: id, acompNome, acompFone },
-    });
-    if (acompErr) console.error("contato do acompanhante não gravado:", acompErr.message);
+  if (!!acompNome !== !!acompFone) {
+    return json({ error: "Informe o nome e o telefone de quem acompanhará o grupo." }, 400);
   }
+  const gravadoEm = new Date().toISOString();
+  const registros: { path: string; id: string; updated_at: string; data: Record<string, unknown> }[] = [
+    { path: "agendamentos", id, updated_at: gravadoEm, data: ficha },
+  ];
+  if (acompNome && acompFone) {
+    registros.push({ path: "agendsup", id, updated_at: gravadoEm, data: { agendamento: id, visitaAcompNome: acompNome, visitaAcompFone: acompFone } });
+  }
+  const { error } = await admin.from("docs").insert(registros);
+  if (error) return json({ error: "Não foi possível gravar a solicitação." }, 500);
 
   let emailEnviado = false;
   let emailAviso = "A solicitação foi registrada. O e-mail de confirmação não saiu agora.";

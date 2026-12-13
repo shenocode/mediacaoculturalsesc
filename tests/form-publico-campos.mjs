@@ -27,23 +27,27 @@ assert.match(ts,/interesse: texto\(body\.interesse, 500\)/);
 assert.doesNotMatch(ts,/acompNome: texto\(body\.acompNome/,'acompanhante não vai para a ficha pública');
 assert.match(ts,/path: "agendsup"/);
 
-// Simula o trecho do acompanhante na função: escreve em agendsup, falha não derruba o envio
-const b0=ts.indexOf('  // Contato de quem acompanha o grupo'), b1=ts.indexOf('\n  let emailEnviado',b0);
-assert.ok(b0>0&&b1>b0,'trecho localizado');
+// Uma falha no INSERT único impede continuar para o envio do aviso.
+const b0=ts.indexOf('  // Um único INSERT'), b1=ts.indexOf('\n  let emailEnviado',b0);
+assert.ok(b0>0&&b1>b0);
 const bloco=ts.slice(b0,b1);
-async function sim(falha){
-  const gravados=[],errs=[];
-  const env={admin:{from:()=>({upsert:async r=>{gravados.push(r);return {error:falha?{message:'rls'}:null}}})},texto:(v,n)=>String(v??'').trim().slice(0,n),body:{acompNome:'  Ana Exemplo ',acompFone:'1990000000'},id:'sv-teste',console:{error:(...a)=>errs.push(a.join(' '))}};
-  await runInNewContext(stripTypeScriptTypes(`(async()=>{\n${bloco}\n})()`),env);
-  return {gravados,errs};
+async function sim(body,falha=false){
+  const env={admin:{from:table=>{assert.equal(table,'docs');return {insert:async r=>{inserts.push(r);return {error:falha}}}}},texto:(v,n)=>String(v??'').trim().slice(0,n),body,id:'sv-teste',ficha:{escola:'Fictícia'},json:(_data,status)=>status};
+  const inserts=[];
+  const status=await runInNewContext(stripTypeScriptTypes(`(async()=>{\n${bloco}\nreturn 204})()`),env);
+  return {inserts,status};
 }
-const ok=await sim(false);
-assert.equal(ok.gravados.length,1);
-assert.equal(ok.gravados[0].path,'agendsup');
-assert.equal(ok.gravados[0].id,'sv-teste');
-assert.equal(JSON.stringify(ok.gravados[0].data),JSON.stringify({agendamento:'sv-teste',acompNome:'Ana Exemplo',acompFone:'1990000000'}));
-assert.equal(ok.errs.length,0);
-const bad=await sim(true);
-assert.equal(bad.errs.length,1,'falha registrada em log, sem lançar');
-
-console.log('PASS: campos novos no formulário e na função; acompanhante restrito à supervisão em agendsup.');
+const dados={acompNome:'  Ana Exemplo ',acompFone:'1990000000'};
+const ok=await sim(dados);
+assert.equal(ok.status,204);
+assert.equal(ok.inserts.length,1);
+assert.equal(JSON.stringify(ok.inserts[0].map(({updated_at, ...row})=>{assert.ok(Date.parse(updated_at));return row;})),JSON.stringify([
+  {path:'agendamentos',id:'sv-teste',data:{escola:'Fictícia'}},
+  {path:'agendsup',id:'sv-teste',data:{agendamento:'sv-teste',visitaAcompNome:'Ana Exemplo',visitaAcompFone:'1990000000'}},
+]));
+assert.equal((await sim(dados,true)).status,500);
+assert.equal((await sim({})).inserts[0].length,1,'compatível com formulário anterior');
+const parcial=await sim({acompNome:'Ana'});
+assert.equal(parcial.status,400);
+assert.equal(parcial.inserts.length,0);
+console.log('PASS: ficha e contato privado em um único INSERT; falha para o envio e não vaza dados.');
