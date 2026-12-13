@@ -1,5 +1,12 @@
--- Instala a operação de teste sem habilitar a interface pública.
+-- Instala a operação em lote sem habilitar a interface pública.
 begin;
+do $$
+begin
+  if to_regprocedure('public.inscrever_encontro(jsonb)') is null or to_regprocedure('public.inscricao_publica()') is null then
+    raise exception 'Instale primeiro as funções atuais de inscrição.';
+  end if;
+end;
+$$;
 -- Preserva a resposta anterior e acrescenta apenas um sinal booleano; nada é habilitado por esta migração.
 create or replace function public.inscricao_multiplas_habilitadas()
 returns boolean language sql stable security definer set search_path = '' as $$
@@ -65,4 +72,5 @@ $$;
 revoke all on function public.inscrever_encontro_lote(jsonb) from public;
 grant execute on function public.inscrever_encontro_lote(jsonb) to anon, authenticated;
 
+notify pgrst, 'reload schema';
 commit;

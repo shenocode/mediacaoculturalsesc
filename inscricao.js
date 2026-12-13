@@ -163,7 +163,7 @@
     return '<section class="insblk insvarias" aria-labelledby=ins-varias-titulo><h3 id=ins-varias-titulo>Escolha as oficinas</h3><p class=mut>Marque um ou mais horários, em um ou vários dias.</p>' + dias.map(function (d) {
       return '<fieldset class=inshor><legend>' + esc(dataLonga(d)) + '</legend>' + sessoes.filter(function (s) { return s.data === d; }).map(function (s) {
         var cheio = lotado(s);
-        var vagas = s.vagas > 0 ? ' · ' + (cheio ? 'Lotado' : (s.vagas - s.usadas) + ' vaga(s)') : '';
+        var vagas = s.vagas > 0 ? ' · ' + (cheio ? 'Lotado' : (s.vagas - s.usadas) + (s.vagas - s.usadas === 1 ? ' vaga' : ' vagas')) : '';
         return '<label class=chk><input type=checkbox name=sessoes value="' + esc(s.id) + '"' + (cheio ? ' disabled' : '') + '><span><strong>' + esc(s.tema || 'Mediação + Oficina') + '</strong><br>' + esc(faixa(s.inicio, s.fim) + vagas) + '</span></label>';
       }).join('') + '</fieldset>';
     }).join('') + '<p id=ins-escolhas role=status>Nenhuma sessão selecionada.</p><p id=ins-erro role=alert hidden></p></section>';
@@ -179,8 +179,10 @@
   }
   function escolhaErro(f, texto) {
     var e = f.querySelector('#ins-erro');
-    if (e) { e.textContent = texto || ''; e.hidden = !texto; }
-    if (texto) avisar(texto);
+    if (!e) { if (texto) avisar(texto); return; }
+    e.textContent = texto || '';
+    e.hidden = !texto;
+    if (texto) { e.tabIndex = -1; e.focus(); }
   }
   function atualizarEscolhas(f) {
     var ss = selecionadas(f);
