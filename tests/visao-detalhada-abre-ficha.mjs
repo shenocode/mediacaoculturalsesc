@@ -33,5 +33,5 @@ assert.match(js,/tr\.logrow:hover td\{background:#fdf1d0\}/);
 // O handler global do painel continua abrindo a ficha por data-bk.
 const idx=readFileSync('index.html','utf8');
 assert.match(idx,/closest\('\[data-bk\]'\)/);
-assert.match(idx,/logistica\.js\?v=22/);
+assert.match(idx,/logistica\.js\?v=23/);
 console.log('PASS: linha da visão detalhada abre a ficha pelo id; mesma instituição não confunde.');

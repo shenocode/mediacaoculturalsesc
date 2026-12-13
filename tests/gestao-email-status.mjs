@@ -34,7 +34,7 @@ const mig=readFileSync('supabase/sql/17_agendamentos_status_confirmado.sql','utf
 assert.match(mig,/data->>'status' = 'Confirmado'/);
 assert.match(mig,/data->>'status' = 'A conferir'/);
 // Versão de cache atualizada.
-assert.match(idx,/logistica\.js\?v=21-r65/);
+assert.match(idx,/logistica\.js\?v=23/);
 // Destinatários do aviso interno: só leitura, ao vivo, restrito à supervisão, sem endereço no bundle.
 const mig18=readFileSync('supabase/sql/18_aviso_interno_consulta.sql','utf8');
 assert.match(mig18,/aviso_interno_visita_consulta/);
