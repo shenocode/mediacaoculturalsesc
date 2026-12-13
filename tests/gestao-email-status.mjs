@@ -43,7 +43,7 @@ assert.doesNotMatch(mig18,/@/,'migração não carrega endereços');
 const shim=readFileSync('supabase-shim.js','utf8');
 assert.match(shim,/painelAvisoInternoConsulta/);
 for(const [file,f] of [['index.html',idx],['logistica.js',log],['supabase-shim.js',shim]]){
-  const anterior=execFileSync('git',['show','bf779d0:'+file],{encoding:'utf8'});
+  const anterior=execFileSync('git',['show','origin/main:'+file],{encoding:'utf8'});
   assert.equal(f.split('agendamentoexposicao.piracicaba').length,anterior.split('agendamentoexposicao.piracicaba').length,'não adicionar endereço de aviso ao bundle');
 }
 for(const f of [log,shim]) assert.ok(!/shero[^\s@]*@gmail/.test(f),'Gmail pessoal fora dos arquivos novos');
