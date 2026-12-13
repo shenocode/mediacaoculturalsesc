@@ -42,3 +42,12 @@ assert.match(list.innerHTML,/<label class=oficio-check><input type=checkbox data
 filter.value='Realizado';
 runInNewContext(draw+'\ndrawAg(list,[{...row,status:"Realizado"}]);',scope);
 assert.doesNotMatch(list.innerHTML,/data-oficio-(todos|item|lote)/);
+
+// Limpar só a busca, mantendo o filtro de status e devolvendo o foco.
+assert.match(idx, /<button type=button class=agqclear id=agqclear aria-label="Limpar a pesquisa"/);
+let draws=0, focuses=0;
+search.value='SENAC'; filter.value='Agendado'; search.focus=()=>focuses++;
+Object.assign(scope,{draw:area=>{assert.equal(area,'agendamentos');draws++;}});
+runInNewContext(idx.match(/^function agBuscar.*$/m)[0]+'\n'+idx.match(/^function agLimparBusca.*$/m)[0]+'\nagLimparBusca();',scope);
+assert.equal(search.value,''); assert.equal(filter.value,'Agendado');
+assert.equal(draws,1); assert.equal(focuses,1);
