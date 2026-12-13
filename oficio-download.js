@@ -13,7 +13,7 @@
   function linhas(v) {
     if (!v || v.status !== 'Agendado') throw new Error('Salve a visita como Agendado antes de gerar o ofício.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v.data || '') || !horaOk(v.hora)) throw new Error('Confira a data e o horário da visita antes de gerar o ofício.');
-    const out = [aviso, ...espacoTimbrado, titulo, 'Sesc Piracicaba', '', 'Dados do grupo'];
+    const out = [aviso, ...espacoTimbrado, titulo, 'Sesc Piracicaba', '', '', '', 'Dados do grupo'];
     const campo = (rotulo, valor, limite) => { const t=limpo(valor,limite); if(t)out.push(rotulo+': '+t); };
     campo('Instituição ou grupo',v.escola,120);
     if (/^[1-9]\d*$/.test(String(v.alunos??'').trim())) campo('Total de pessoas',v.alunos,12);
@@ -48,8 +48,8 @@
       const format = l => l.startsWith('PRÉVIA') ? ['/F2',10,'0.55 0.20 0.20'] : l === titulo ? ['/F2',23,'0.145 0.122 0.129'] : ['Dados do grupo','Dados da visita','Itinerário do ônibus do Sesc'].includes(l) ? ['/F2',12,'0.16 0.37 0.34'] : ['/F1',11,'0.145 0.122 0.129'];
       let y=784, yTitulo=0;
       const linhaPdf=(l,x,y,font='/F1',size=11,cor='0.145 0.122 0.129')=>`BT ${font} ${size} Tf ${cor} rg 1 0 0 1 ${x} ${y} Tm (${encode(l)}) Tj ET`;
-      // Largura do título fixo em Helvetica-Bold 23 pt: 340,009 pt.
-      let text=ls.map(l=>{const [font,size,cor]=format(l);if(l===titulo&&!yTitulo)yTitulo=y;const linha=linhaPdf(l,l===titulo?127.5:53,y,font,size,cor);
+      // Título alinhado à direita (logo à esquerda): 542 - 340,009 pt (Helvetica-Bold 23 pt) = 202.
+      let text=ls.map(l=>{const [font,size,cor]=format(l);if(l===titulo&&!yTitulo)yTitulo=y;const linha=linhaPdf(l,l===titulo?202:53,y,font,size,cor);
         y-=l.startsWith('PRÉVIA')?26:size>=20?27:18;return linha;}).join('\n')+'\n';
       if(comLogo&&yTitulo) text=`q 52 0 0 26 53 ${yTitulo-8} cm /Im1 Do Q\n`+text;
       if(assinaturas){
