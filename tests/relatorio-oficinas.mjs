@@ -17,7 +17,7 @@ assert.deepEqual(Array.from(a,x=>x.data),['2026-12-12','2026-12-13']);assert.equ
 const manual={id:'m:1',nome:'<Avulsa>',data:'2026-12-13',manual:true,qtd:'',obs:' Realizada '};
 assert.equal(ctx.relOfGravar('',[{...a[0],qtd:'0'},manual]),true);
 const output=ctx.relOfSaida(ctx.relOfLinhas(f,t,''));
-assert.match(output,/<td class=qtd>0<\/td>/);assert.match(output,/&lt;Avulsa>/);assert.equal((output.match(/data-oficina-final/g)||[]).length,2);
+assert.match(output,/<td class=qtd data-col=Participantes>0<\/td>/);assert.match(output,/&lt;Avulsa>/);assert.equal((output.match(/data-oficina-final/g)||[]).length,2);
 assert.equal(ctx.relOfSaida(ctx.relOfLinhas(f,t,'outro-relatorio')),'');
 const input=ctx.relOfEntrada(f,t,'');assert.match(input,/Cadastrar oficina manualmente/);assert.match(input,/data-rel-of-remover/);
 assert.equal(ctx.relOfQtd(''), '');assert.equal(ctx.relOfQtd('-1'), '');assert.equal(ctx.relOfQtd('0'), '0');
