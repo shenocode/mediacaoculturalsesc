@@ -38,11 +38,6 @@
     if (d.length === 10) return d.slice(0, 2) + ' ' + d.slice(2, 6) + '-' + d.slice(6);
     return d;
   }
-  function whatsHref(d) {
-    d = digitos(d);
-    if (d.length === 10 || d.length === 11) d = '55' + d;
-    return 'https://wa.me/' + d;
-  }
   function horaBr(h) {
     var m = String(h || '').match(/^(\d{1,2}):(\d{2})/);
     if (!m) return String(h || '');
@@ -113,8 +108,8 @@
       '<p>O Educativo do Sesc Piracicaba, na mediação cultural da exposição Letras &amp; Filetes, é quem trata estes dados. A inscrição é voluntária. A base é o seu consentimento.</p>' +
       '<p>Coletamos o nome completo, o e-mail, a idade, o WhatsApp, o dia e o horário escolhidos e, se você incluir outras pessoas, o nome e a idade de cada uma. Se houver menor de 18 anos, também o nome do responsável legal. Guardamos a data e a hora em que a autorização foi marcada.</p>' +
       '<p>A finalidade é organizar esta atividade (mediação + oficina), montar a lista da recepção e falar com você sobre o encontro: confirmação, mudança de horário ou cancelamento. O uso é interno do Educativo. O formulário público não mostra as outras inscrições. Os dados não são vendidos.</p>' +
-      '<p>A lista completa fica com a supervisão, dentro do sistema. A folha impressa da recepção traz só o nome e o horário. O comprovante que você salva no celular traz o seu nome, o horário e o WhatsApp do Educativo para dúvidas.</p>' +
-      '<p>Os dados ficam guardados enquanto a atividade estiver em cartaz e pelo prazo da prestação de contas do educativo. Depois disso, a supervisão exclui a lista. Você pode pedir acesso, correção, exclusão ou retirar o consentimento pelo WhatsApp informado no formulário.</p>' +
+      '<p>A lista completa fica com a supervisão, dentro do sistema. A folha impressa da recepção traz só o nome e o horário. O comprovante que você salva no celular traz o seu nome e o horário.</p>' +
+      '<p>Os dados ficam guardados enquanto a atividade estiver em cartaz e pelo prazo da prestação de contas do educativo. Depois disso, a supervisão exclui a lista. Você pode pedir acesso, correção, exclusão ou retirar o consentimento por meio dos canais oficiais do Sesc Piracicaba.</p>' +
       '<p>Quando a inscrição inclui criança ou adolescente, a Lei Geral de Proteção de Dados pede autorização destacada de um dos pais ou do responsável legal. Nesse caso o formulário pede o nome dessa pessoa e uma autorização própria.</p>' +
       '<p>O envio só segue depois que você marca que leu este texto e autoriza o uso dos dados para essa finalidade.</p>';
   }
@@ -179,11 +174,9 @@
   function pintarPublico() {
     var hold = document.getElementById('inscricao-pub');
     if (!hold || !PUB) return;
-    var w = whatsTxt(PUB.whats || '19976030128');
-    var href = whatsHref(PUB.whats || '19976030128');
     var ban = /^https?:\/\//.test(PUB.banner || '') ? '<img class=insban src="' + esc(PUB.banner) + '" alt="">' : '';
     if (PUB.aberta === false) {
-      hold.innerHTML = '<section class="card vpub">' + ban + '<h2>' + esc(PUB.titulo || 'Inscrição Mediação + Oficina') + '</h2>' + (PUB.subtitulo ? '<p class=d>' + esc(PUB.subtitulo) + '</p>' : '') + '<p>As inscrições estão encerradas.</p><p>Dúvidas no WhatsApp <a href="' + esc(href) + '" target=_blank rel=noopener>' + esc(w) + '</a>.</p></section>';
+      hold.innerHTML = '<section class="card vpub">' + ban + '<h2>' + esc(PUB.titulo || 'Inscrição Mediação + Oficina') + '</h2>' + (PUB.subtitulo ? '<p class=d>' + esc(PUB.subtitulo) + '</p>' : '') + '<p>As inscrições estão encerradas.</p></section>';
       return;
     }
     hold.innerHTML = '<section class="card vpub">' + ban +
@@ -200,7 +193,7 @@
       perguntasHTML(PUB) +
       '<div class=insblk id=ins-menor hidden><b>Menor de 18 anos</b><p class=mut>A lei pede autorização de um responsável quando a inscrição inclui criança ou adolescente.</p><label>Nome do responsável legal<input name=responsavel autocomplete=name></label><label class=chk><input type=checkbox name=respOk> Sou o responsável legal e autorizo o tratamento dos dados de quem tem menos de 18 anos, só para esta atividade.</label></div>' +
       '<div class=insfoot><label class=chk><input type=checkbox name=lgpd required> Li a política de privacidade e autorizo o uso destes dados pelo Educativo do Sesc, só para esta atividade.</label><button type=button class="btn g" data-insact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Confirmar inscrição</button></div>' +
-      '</form><p class=mut>Dúvidas no WhatsApp <a href="' + esc(href) + '" target=_blank rel=noopener>' + esc(w) + '</a>.</p></section>';
+      '</form></section>';
   }
   function syncMenor(f) {
     if (!f) return;
@@ -218,13 +211,10 @@
     ULTIMO = r;
     var canvas = comprovante(r);
     var img = canvas.toDataURL('image/png');
-    var w = whatsTxt(r.whats || (PUB && PUB.whats) || '19976030128');
-    var href = whatsHref(r.whats || (PUB && PUB.whats) || '19976030128');
     var acomp = (r.acompanhantes || []).map(function (a) { return esc(a.nome); }).join(', ');
     hold.innerHTML = '<section class="card vpub"><h2>Inscrição confirmada</h2><p>A vaga de <b>' + esc(r.nome) + '</b> está garantida em <b>' + esc(dataLonga(r.data)) + '</b>, <b>' + esc(faixa(r.inicio, r.fim)) + '</b>' + (r.tema ? ' — ' + esc(r.tema) : '') + '.</p>' +
       (acomp ? '<p>Também entram: ' + acomp + '.</p>' : '') +
       '<p>Protocolo <b>' + esc(r.protocolo) + '</b>.</p>' +
-      '<p>Dúvidas no WhatsApp <a href="' + esc(href) + '" target=_blank rel=noopener>' + esc(w) + '</a>.</p>' +
       '<img class=inscomp src="' + img + '" alt="Comprovante de inscrição">' +
       '<p><button type=button class=btn data-insact=salvar-comprovante>Salvar comprovante</button></p>' +
       '<p class=mut>No celular, o botão abre a opção de salvar a imagem na galeria. No computador, o arquivo vai para a pasta de downloads. A imagem acima também pode ser salva com um toque longo.</p>' +
@@ -257,7 +247,6 @@
       blocos.push({ t: (i ? '' : 'Também entram: ') + a.nome, f: '700 26px Nunito, sans-serif', c: '#23243f', gap: 8 });
     });
     blocos.push({ t: 'Protocolo ' + (r.protocolo || ''), f: '800 24px Nunito, sans-serif', c: '#6b6c85', gap: 28 });
-    blocos.push({ t: 'Dúvidas no WhatsApp ' + whatsTxt(r.whats || '19976030128'), f: '800 28px Nunito, sans-serif', c: '#2d2e5f', gap: 16 });
     blocos.push({ t: 'Sesc Piracicaba · Educativo', f: '700 22px Nunito, sans-serif', c: '#6b6c85', gap: 8 });
     var y = 78;
     blocos.forEach(function (b) {
@@ -491,7 +480,7 @@
     el.innerHTML = '<section class=card><h3>Formulário público</h3><p class=d>O botão abaixo abre o formulário que a pessoa preenche. Nome, e-mail, idade, WhatsApp, acompanhantes e a escolha de um dia e um horário ficam fixos. O tema da oficina aparece na escolha do dia e ao lado do horário, quando este campo está preenchido. As inscrições caem na tabela desta página. O e-mail abaixo fica registrado para a supervisão; a pessoa que se inscreve não recebe e-mail, ela vê a confirmação na tela e salva o comprovante.</p><p><a class="btn" href="' + esc(url) + '" target=_blank rel=noopener style="text-decoration:none;display:inline-block">Ir para o formulário</a></p><p><button type=button class="btn g" data-insact=copiar>Copiar link</button></p>' +
       '<h3 class=inssecao>Configuração das inscrições das oficinas</h3><form id=inscfg><label class=chk style="grid-column:1/-1"><input name=aberta type=checkbox' + (c.aberta ? ' checked' : '') + '> Inscrições abertas</label>' +
       '<label>E-mail que recebe o registro da supervisão<input name=email type=email value="' + esc(c.email) + '"></label>' +
-      '<label>WhatsApp para dúvidas no formulário<input name=whats type=tel value="' + esc(whatsTxt(c.whats)) + '"></label>' +
+      '<label>WhatsApp do Educativo (oculto no formulário)<input name=whats type=tel value="' + esc(whatsTxt(c.whats)) + '"></label>' +
       '<label>Título<input name=titulo value="' + esc(c.titulo) + '"></label>' +
       '<label>Linha de apoio<input name=subtitulo value="' + esc(c.subtitulo) + '"></label>' +
       '<label>Texto de abertura<textarea name=intro rows=3>' + esc(c.intro) + '</textarea></label>' +
