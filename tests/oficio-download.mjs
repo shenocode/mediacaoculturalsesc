@@ -29,3 +29,16 @@ assert.match(semMarca,/q 52 0 0 26 53 686 cm \/Im1 Do Q/);
 assert.match(semMarca,/Of\\355cio de confirma/);
 assert.match(semMarca,/agendamentoexposicao\.piracicaba@sescsp\.org\.br/);
 console.log('PASS: ofício individual e em lote, Agendado salvo, Supervisão e itinerário confirmado; sem e-mail ou dados não aprovados.');
+
+// As caixas de seleção continuam ligadas aos rótulos e só aparecem em Agendado.
+const draw = idx.match(/^function drawAg.*$/m)[0];
+const list = {innerHTML:''}, search = {value:''}, filter = {value:'Agendado'};
+const scope = {list, row:v, GESTOR_AG:false, isEd:true, canArea:()=>true,
+  $:s=>({'#agq':search,'#agqst':filter}[s]), agLinha:()=>'', esc:String,
+  CFG:{agendamentos:{st:['Solicitado','Agendado','Realizado','Cancelado']}}};
+runInNewContext(draw+'\ndrawAg(list,[row]);',scope);
+assert.match(list.innerHTML,/<label class=oficio-check><input type=checkbox data-oficio-todos><span>Selecionar todos os resultados<\/span><\/label>/);
+assert.match(list.innerHTML,/<label class=oficio-check><input type=checkbox data-oficio-item="fixture"><span>Selecionar ofício<\/span><\/label>/);
+filter.value='Realizado';
+runInNewContext(draw+'\ndrawAg(list,[{...row,status:"Realizado"}]);',scope);
+assert.doesNotMatch(list.innerHTML,/data-oficio-(todos|item|lote)/);
