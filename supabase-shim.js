@@ -540,12 +540,14 @@
   };
   window.painelInscricaoPublica = async function () {
     await ready;
-    var r = await ok(sb.rpc('inscricao_publica'));
-    return r.data || {};
+    var r = await Promise.all([ok(sb.rpc('inscricao_publica')), ok(sb.rpc('inscricao_multiplas_habilitadas')).catch(function () { return null; })]);
+    var dados = r[0].data || {};
+    dados.multiplas = !!(r[1] && r[1].data === true);
+    return dados;
   };
   window.painelInscrever = async function (ficha) {
     await ready;
-    var r = await ok(sb.rpc('inscrever_encontro', { p: ficha || {} }));
+    var r = await ok(sb.rpc(Array.isArray(ficha && ficha.sessoes) ? 'inscrever_encontro_lote' : 'inscrever_encontro', { p: ficha || {} }));
     return r.data;
   };
   window.painelSalvarChaveLeitura = async function (chave) {
