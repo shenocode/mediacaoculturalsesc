@@ -2023,7 +2023,8 @@ let ESCM=null;
 function nomeCel(m){if(m.nome==='Sheila Rocha')return 'Sheila';if(m.nome==='Giulia Zen')return 'Giu';return m.nick||String(m.nome||'').split(' ')[0]}
 function drawEscalaCal(){const el=$('#escalacal');if(!el)return;const hoje=ymd(new Date());if(!ESCM){const n=new Date();ESCM=new Date(n.getFullYear(),n.getMonth(),1)}
 const nomeMes=ESCM.toLocaleDateString('pt-BR',{month:'long',year:'numeric'}),dim=new Date(ESCM.getFullYear(),ESCM.getMonth()+1,0).getDate(),offset=(new Date(ESCM).getDay()+6)%7,cells=[];
-for(let i=0;i<offset;i++)cells.push('');
+// A célula vazia precisa ocupar uma coluna da grade.
+for(let i=0;i<offset;i++)cells.push('<div aria-hidden="true"></div>');
 for(let d=1;d<=dim;d++){const day=new Date(ESCM.getFullYear(),ESCM.getMonth(),d,12),iso=ymd(day);
 const chips=equipeNoDia(day).map(x=>{const off=x.kind==='folga'||x.kind==='falta'||x.kind==='folga-semana'||x.kind==='troca-off',lab=x.kind==='falta'?'falta':x.kind==='troca-off'?'troca':off?'folga':(x.turno||'').replace(/\s+/g,'');
 return `<button type=button class="eschip${off?' off':''}${x.kind==='falta'?' falta':''}" data-esc="${esc(x.m.nome)}|${iso}" title="${esc(x.m.nome)}${x.turno?' · '+esc(x.turno):''} — toque para ajustar o turno"><b>${esc(nomeCel(x.m))}</b>${lab?` <span>${esc(lab)}</span>`:''}</button>`}).join('');

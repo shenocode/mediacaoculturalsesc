@@ -24,4 +24,24 @@ assert.equal(env.f({nome:'Sem Nick'}), 'Sem');
 // Navegação de mês respeita o mês aberto
 assert.ok(s.includes('ESCM.setMonth(ESCM.getMonth()+Number(b.dataset.escm))'), 'setas trocam o mês');
 
+// Execute o render real: o dia 1 deve vir depois das células vazias, não apenas de strings vazias.
+const render = s.slice(s.indexOf('function drawEscalaCal'), s.indexOf("document.addEventListener('click',e=>{const b=e.target.closest('[data-escm]')"));
+function renderMonth(year, month) {
+  const root = {innerHTML: ''};
+  const ctx = {ESCM: new Date(year, month - 1, 1, 12), $: () => root,
+    ymd: () => 'fixture', esc: String, equipeNoDia: () => [], feriadoDe: () => false, ferMarca: () => ''};
+  runInNewContext(render + '\ndrawEscalaCal();', ctx);
+  const grid = root.innerHTML.split('<div class="cg escg">')[1];
+  return [...grid.matchAll(/<div class=ch0>([^<]+)<\/div>|<div aria-hidden="true"><\/div>|<div class="cd escd[^"]*"><b>(\d+)<\/b>/g)]
+    .map(m => m[1] ?? (m[2] ? Number(m[2]) : null));
+}
+const week = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+const dez = renderMonth(2026, 12);
+assert.deepEqual(dez, [...week, null, ...Array.from({length: 31}, (_, i) => i + 1)]);
+assert.equal(week[(dez.indexOf(1) - 7) % 7], 'Ter');
+assert.equal(week[(dez.indexOf(25) - 7) % 7], 'Sex');
+assert.equal(week[(dez.indexOf(31) - 7) % 7], 'Qui');
+assert.deepEqual(renderMonth(2027, 2).slice(7, 14), [1,2,3,4,5,6,7]); // segunda-feira
+assert.deepEqual(renderMonth(2026, 11).slice(7, 14), [null,null,null,null,null,null,1]); // domingo
+
 console.log('escala-calendario-turnos: ok');
