@@ -128,11 +128,19 @@
         apply(USER_PREFIX + row.owner, row.id, pl.eventType, pl.new && pl.new.data);
       })
       .subscribe(function (status) {
-        if (status === 'SUBSCRIBED') { if (document.visibilityState === 'hidden') staleAoVoltar = true; else refetchVelhos(); }
+        if (status === 'SUBSCRIBED') {
+          // If we missed changes while disconnected, verify the catalogue at
+          // the next visit without reloading it on an unrelated screen.
+          if (caches.obras && !subs.obras?.size) delete lastFetch.obras;
+          if (document.visibilityState === 'hidden') staleAoVoltar = true; else refetchVelhos();
+        }
       });
   }
   function apply(p, id, type, data) {
-    if (!subs[p] || !subs[p].size) return;
+    // If Obras was opened before, keep its in-memory cache current even when
+    // the tab is on another screen. This applies Realtime events; it never
+    // fetches the catalogue in a tab that hasn't requested it.
+    if ((!subs[p] || !subs[p].size) && !(p === 'obras' && caches[p])) return;
     if (type === 'DELETE') cache(p).delete(id); else cache(p).set(id, data);
     emit(p);
   }
