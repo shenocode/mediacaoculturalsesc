@@ -24,6 +24,6 @@ for(const p of [{key:'Tab'},{isComposing:true},{keyCode:229},{defaultPrevented:t
 assert.deepEqual(calls,[form]);
 assert.match(code,/e\.target\.name === 'end' && formularioManual\(f\)\) atualizarEnderecoManual\(f\)/);
 assert.match(code,/function endsHtml\([^]*?\+ mapHtml\(\) \+ '<\/div>';/);
-assert.match(code,/function preparar\([^]*?if \(!d\.data\) return 'Informe a data\.';\s*if \(ocupa && !horaOk\(d\.hora\)\) return 'Informe o horário da visita\.'/);
+assert.match(code,/function preparar\([^]*?if \(!d\.data\) return falta\('data', 'Informe a data\.'\);\s*if \(ocupa && !horaOk\(d\.hora\)\) return falta\('hora', 'Informe o horário da visita no Sesc\.'/);
 assert.match(index,/script src="logistica\.js\?v=\d+"/);
 console.log('PASS: Enter só no endereço manual, sem interferir em composição ou formulário público; mapa aberto; data antes do horário.');
