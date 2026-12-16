@@ -1062,11 +1062,17 @@
         + '<td>' + esc(v.status || '') + '</td></tr>';
     });
     var hoje = new Date().toLocaleDateString('pt-BR');
+    var marca = document.querySelector('header .hd img.sesc');
+    var srcLogo = marca ? marca.getAttribute('src') || '' : '';
+    // Use a mesma imagem já incluída no cabeçalho do painel, sem serviço externo.
+    if (!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(srcLogo)) srcLogo = location.origin + '/cartaz/sesc.png';
     var doc = '<!doctype html><html lang=pt-BR><head><meta charset=utf-8><title>Itiner\u00e1rio do \u00f4nibus \u2014 ' + esc(nome) + '</title>'
       + '<style>'
       + 'body{font-family:Arial,Helvetica,sans-serif;color:#1d1d1d;font-size:12.5pt;margin:0;padding:24px}'
+      + '.it-cab{display:flex;align-items:center;gap:14px;margin:0 0 18px;break-inside:avoid}'
+      + '.it-logo{width:24mm;height:auto;flex:0 0 auto;display:block}'
       + 'h1{font-size:19pt;margin:0 0 4px}'
-      + '.sub{font-size:12pt;color:#444;margin:0 0 18px}'
+      + '.sub{font-size:12pt;color:#444;margin:0}'
       + 'table{border-collapse:collapse;width:100%;margin:0 0 20px}'
       + 'th{background:#eee;text-align:left;font-size:11.5pt}'
       + 'th,td{border:1px solid #999;padding:7px 9px;vertical-align:top;font-size:11.5pt;line-height:1.35}'
@@ -1075,8 +1081,9 @@
       + '.foot{font-size:10.5pt;color:#555}'
       + '@page{margin:14mm}'
       + '</style></head><body>'
+      + '<header class=it-cab><img class=it-logo alt="Sesc" src="' + esc(srcLogo) + '"><div>'
       + '<h1>Itiner\u00e1rio do \u00f4nibus</h1>'
-      + '<p class=sub>Media\u00e7\u00e3o Cultural na exposi\u00e7\u00e3o Letras &amp; Filetes \u2014 Sesc Piracicaba \u00b7 ' + esc(nome) + '</p>'
+      + '<p class=sub>Media\u00e7\u00e3o Cultural na exposi\u00e7\u00e3o Letras &amp; Filetes \u2014 Sesc Piracicaba \u00b7 ' + esc(nome) + '</p></div></header>'
       + '<table><thead><tr><th>Dia</th><th>Embarque na origem</th><th>Visita no Sesc</th><th>Sa\u00edda do Sesc</th><th>Passageiros</th><th>Institui\u00e7\u00e3o</th><th>Contato</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table>'
       + '<h2>Orienta\u00e7\u00f5es</h2><ul>'
       + '<li>Antes de cada data, a equipe confirma os dados do motorista (nome e telefone) e os endere\u00e7os de embarque.</li>'
@@ -1089,7 +1096,10 @@
     w.document.write(doc);
     w.document.close();
     w.focus();
-    setTimeout(function () { w.print(); }, 300);
+    var logo = w.document.querySelector('.it-logo');
+    function imprimir() { setTimeout(function () { if (!w.closed) w.print(); }, 300); }
+    if (logo && logo.decode) logo.decode().then(imprimir, imprimir);
+    else imprimir();
     return true;
   }
   function calendarioHtml() {

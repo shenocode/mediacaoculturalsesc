@@ -15,6 +15,8 @@ assert.ok(s.includes("if (act === 'cal-pdf') { e.preventDefault(); abrirPeriodoI
 
 // PDF: título, orientações e e-mail de contato; fonte legível (nada abaixo de 10.5pt)
 assert.ok(s.includes('<h1>Itiner\\u00e1rio do \\u00f4nibus</h1>'), 'título do PDF');
+assert.match(s,/class=it-cab><img class=it-logo alt="Sesc"/);
+assert.match(s,/logo\.decode\(\)\.then\(imprimir, imprimir\)/);
 assert.ok(s.includes('dados do motorista (nome e telefone)'), 'orientação sobre motorista');
 assert.ok(s.includes('agendamentoexposicao.piracicaba@sescsp.org.br'), 'e-mail de contato no PDF');
 assert.ok(s.includes('<th>Contato</th><th>Status</th></tr></thead><tbody>'), 'PDF mostra o status de cada visita');
