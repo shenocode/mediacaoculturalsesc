@@ -14,13 +14,14 @@ for (const [before, after] of changes) {
   if (code.split(before).length !== 2) throw Error('Trecho da versão publicada não confere: ' + before);
   code = code.replace(before, before + after);
 }
-const leituras = [
- ['const { data: cfgRow } = await admin.from', 'const { data: cfgRow, error: erroConfig } = await admin.from'],
- ['const { data: rows } = await admin.from("docs").select("id,data").eq("path", "agendamentos").limit(5000)', 'const { data: rows, error: erroAgenda } = await admin.from("docs").select("id,data").eq("path", "agendamentos").limit(5000)'],
- ['  const visitas = (rows || [])', '  if (erroConfig || erroAgenda || !Array.isArray(rows)) {\n    return json({ error: "A agenda está indisponível agora. Não foi possível conferir os horários." }, 503);\n  }\n  const visitas = (rows || [])'],
+// Esta etapa não adiciona nem reescreve a proteção de leitura da função servida.
+// A implantação do formulário público já a exige e revogou a rota antiga.
+const guardas = [
+ 'const { data: cfgRow, error: erroConfig }',
+ 'const { data: rows, error: erroAgenda }',
+ 'if ((abrirPublico || acao === "viaveis" || acao === "enviar") && (erroConfig || erroAgenda || !Array.isArray(rows)))',
 ];
-for (const [before, after] of leituras) {
-  if (code.split(before).length !== 2) throw Error('A versão da leitura da agenda precisa ser revista: ' + before);
-  code = code.replace(before, after);
+for (const guarda of guardas) {
+  if (!code.includes(guarda)) throw Error('A versão publicada não tem a proteção de leitura esperada: ' + guarda);
 }
 process.stdout.write(code);

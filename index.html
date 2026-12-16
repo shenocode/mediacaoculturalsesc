@@ -546,7 +546,7 @@ const eventosEquipeAtivos=()=>window.PAINEL_CONFIG?.EVENTOS_EQUIPE_ATIVOS===true
 function camposEventoEquipe(i){
   if(!eventosEquipeAtivos())return '';
   const equipe=i?.categoriaEvento==='equipe';
-  return `<fieldset class=ag-evento style="grid-column:1/-1"><legend>Tipo de agendamento</legend><label>Categoria<select name=categoriaEvento><option value=grupo${equipe?'':' selected'}>Visita de grupo</option><option value=equipe${equipe?' selected':''}>Evento da equipe</option></select></label><label data-equipe-bloqueio ${equipe?'':'hidden'}>Bloquear este horário para visitas de grupos?<select name=bloqueiaGrupos ${equipe?'':'disabled'}><option value="">Escolha Sim ou Não</option><option value=sim${i?.bloqueiaGrupos===true?' selected':''}>Sim</option><option value=nao${i?.bloqueiaGrupos===false?' selected':''}>Não</option></select></label><p class=mut data-equipe-bloqueio ${equipe?'':'hidden'}>O evento aparece na agenda da equipe. Marque quem participa para aparecer na agenda dessas pessoas.</p></fieldset>`;
+  return `<fieldset class=ag-evento style="grid-column:1/-1"><legend>Tipo de agendamento</legend><label>Categoria<select name=categoriaEvento><option value=grupo${equipe?'':' selected'}>Visita de grupo</option><option value=equipe${equipe?' selected':''}>Evento interno</option></select></label><label data-equipe-bloqueio ${equipe?'':'hidden'}>Bloquear este horário para visitas de grupos?<select name=bloqueiaGrupos ${equipe?'':'disabled'}><option value="">Escolha Sim ou Não</option><option value=sim${i?.bloqueiaGrupos===true?' selected':''}>Sim</option><option value=nao${i?.bloqueiaGrupos===false?' selected':''}>Não</option></select></label><p class=mut data-equipe-bloqueio ${equipe?'':'hidden'}>O evento aparece na agenda da equipe. Marque quem participa para aparecer na agenda dessas pessoas.</p></fieldset>`;
 }
 const camposSoGrupo=new Set(['alunos','tipo','serie','resp','contato','contatoTipo','email','pcd','transporte','enderecos','estendida','motorista','motoristaContato']);
 function renderCamposAgendamento(campos,render){return campos.map(c=>{
@@ -574,7 +574,7 @@ function preparaEventoEquipe(d,f){
   if(!f.elements.fim?.value)return 'Informe o horário de fim do evento.';
   d.fim=f.elements.fim.value;
   if(!['sim','nao'].includes(b))return 'Escolha se o evento bloqueia horários para visitas de grupos.';
-  if(d.transporte==='Ônibus do Sesc'||f.elements.transporte?.value==='Ônibus do Sesc')return 'Evento da equipe não usa a reserva de ônibus neste cadastro.';
+  if(d.transporte==='Ônibus do Sesc'||f.elements.transporte?.value==='Ônibus do Sesc')return 'Evento interno não usa a reserva de ônibus neste cadastro.';
   if(d.status==='Solicitado')return 'Use Agendado para um evento da equipe.';
   for(const k of camposSoGrupo)delete d[k];
   d.bloqueiaGrupos=b==='sim';
