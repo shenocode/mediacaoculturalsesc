@@ -985,6 +985,69 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   const dia = texto(body.data, 10);
   if (dia && !DIA.test(dia)) return json({ error: "Informe a data." }, 400);
 
+  // Consulta da equipe, sem gravação. Não usa os dias/lotação exclusivos do público.
+  if (acaoPedido === "dispon_manual") {
+    const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    if (!jwt || jwt === (Deno.env.get("SUPABASE_ANON_KEY") || "")) return json({ error: "Entre para consultar a agenda." }, 401);
+    const { data: auth, error: authErr } = await admin.auth.getUser(jwt);
+    const uid = auth?.user?.id;
+    if (authErr || !uid) return json({ error: "Entre para consultar a agenda." }, 401);
+    const { data: perfil, error: perfilErr } = await admin.from("profiles").select("role").eq("id", uid).maybeSingle();
+    if (perfilErr) return json({ error: "Não foi possível conferir o acesso." }, 503);
+    const papel = perfil?.role;
+    if (!["supervisao", "equipe", "agendamentos"].includes(papel)) return json({ error: "Consulta reservada à equipe." }, 403);
+    if (!DIA.test(dia)) return json({ error: "Informe a data." }, 400);
+
+    const [{ data: cfgRow, error: cfgErr }, { data: rows, error: agErr }] = await Promise.all([
+      admin.from("docs").select("data").eq("path", "config").eq("id", "logistica").maybeSingle(),
+      admin.from("docs").select("id,data").eq("path", "agendamentos").eq("data->>data", dia).limit(5000),
+    ]);
+    if (cfgErr || agErr || !Array.isArray(rows)) return json({ error: "Não foi possível conferir a agenda agora." }, 503);
+    const cfg = cfgDe((cfgRow?.data || null) as Record<string, unknown> | null);
+    const visitas = rows.map((row) => visitaDe(String(row.id), (row.data || {}) as Record<string, unknown>)).filter((v): v is Visita => !!v);
+    const ignoreId = texto(body.ignoreId, 40);
+    const hora = normHora(body.hora);
+    const horaPedida = body.hora != null && body.hora !== "";
+    if (horaPedida && !hora) return json({ error: "Informe o horário da visita." }, 400);
+    const onibus = body.transporte === "Ônibus do Sesc";
+    const transporte = onibus ? "Ônibus do Sesc" : "Transporte próprio";
+    const enderecos = Array.isArray(body.enderecos) ? body.enderecos.map((e) => texto(e, 180)).filter(Boolean).slice(0, 4) : [];
+    const alunos = texto(body.alunos, 6);
+    const opExt = { estendida: body.estendida === true, voltaLimite: normHora(body.voltaLimite) || "", saidaSesc: normHora(body.saidaSesc) || "" };
+    const fim = toMin(normHora(body.fim) || "");
+    const inicio = toMin(hora || "");
+    const dur = inicio != null && fim != null ? Math.max(JANELA_PUBLICA_MIN, fim - inicio) : JANELA_PUBLICA_MIN;
+    // A decisão sobre a visita é independente da rota e usa o mesmo cruzamento do público.
+    const reservada = (h: string) => visitas.some((v) => v.id !== ignoreId && ocupaHorario(v, h, cfg.durPadrao, dur));
+    // Horários fora da grade continuam possíveis para a supervisão; "reservado" é uma exceção diferente.
+    const foraGrade = papel === "supervisao" && body.foraGrade === true;
+    let chave = "";
+    if (onibus && enderecos.length && body.soVisita !== true) {
+      const { data: stored } = await admin.rpc("chave_mapa");
+      if (typeof stored === "string") chave = stored.trim();
+    }
+    const calcular = (h: string) => calcularUm(chave, cfg, visitas, dia, h, enderecos, alunos, transporte, ignoreId, foraGrade, opExt, dur);
+    if (hora) {
+      if (reservada(hora)) return json({ manualV1: true, estado: "visita_reservada" });
+      const mesma = visitas.some((v) => v.id === ignoreId && v.hora === hora);
+      if (!foraGrade && !mesma && !horariosDia(cfg, dia).includes(hora)) return json({ manualV1: true, estado: "fora_grade" });
+      if (!onibus || body.soVisita === true) return json({ manualV1: true, estado: "livre" });
+      const resultado = await calcular(hora);
+      return json({ manualV1: true, estado: resultado.pendente ? "onibus_pendente" : resultado.ok ? "livre" : "onibus_indisponivel", resultado });
+    }
+    const horarios = [];
+    for (const h of horariosDia(cfg, dia)) {
+      if (reservada(h)) horarios.push({ hora: h, estado: "visita_reservada" });
+      else if (!onibus) horarios.push({ hora: h, estado: "livre" });
+      else if (!enderecos.length) horarios.push({ hora: h, estado: "onibus_pendente" });
+      else {
+        const r = await calcular(h);
+        horarios.push({ hora: h, estado: r.pendente ? "onibus_pendente" : r.ok ? "livre" : "onibus_indisponivel" });
+      }
+    }
+    return json({ manualV1: true, horarios });
+  }
+
   if (acao === "enviar" || acao === "viaveis") {
     const erro = erroDataPublica(dia, acao === "viaveis" || body.transporte === "Ônibus do Sesc");
     if (erro) return json({ error: erro + " Escolha outra data." }, 400);
