@@ -200,6 +200,7 @@
     }
   }
   function fld(k, l, t, v) {
+    if (t === 'contatoVisita') return campoContatoVisita(l, v, false);
     if (t === 'slot') return slotHtml(v);
     if (t === 'ends') return endsHtml(v);
     if (t === 'busbox') return busHtml();
@@ -442,14 +443,35 @@
     zapEscola(f);
     atualizarDisponManual(f);
   }
-  // Atalho da supervisão para abrir a conversa com o contato da escola.
-  // Só abre a conversa; não envia nada. Some quando o número é fixo.
+  function campoContatoVisita(rotulo, valor, publico) {
+    return '<label>' + esc(rotulo) + '<input name=contato type=tel autocomplete=tel inputmode=tel placeholder="(11) 9XXXX-XXXX" value="' + esc(valor == null ? '' : valor) + '"' + (publico ? ' required aria-describedby=vcontato-erro' : '') + '></label>' + (publico ? '<span id=vcontato-erro role=status></span>' : '');
+  }
+  // O valor informado fica como está na ficha. Só o destino do link vira dígitos.
+  function telefoneVisitaBr(valor) {
+    var texto = String(valor == null ? '' : valor).trim();
+    if (!/^\+?[\d().\s-]+$/.test(texto)) return '';
+    var n = texto.replace(/\D/g, '');
+    if (texto.charAt(0) === '+' || n.length > 11) {
+      if (!/^55[0-9]{10,11}$/.test(n)) return '';
+      n = n.slice(2);
+    }
+    // DDD de dois dígitos seguido do número fixo (8) ou celular (9).
+    return /^[1-9][1-9]\d{8,9}$/.test(n) ? '55' + n : '';
+  }
+  function validarContatoPublico(f) {
+    var input = f.elements.contato, aviso = f.querySelector('#vcontato-erro');
+    var erro = input.value.trim() && !telefoneVisitaBr(input.value) ? 'Informe o DDD e o número. Ex.: (11) 9XXXX-XXXX.' : '';
+    if (erro) input.setAttribute('aria-invalid', 'true');
+    else input.removeAttribute('aria-invalid');
+    if (aviso.textContent !== erro) aviso.textContent = erro;
+    return erro;
+  }
+  // O atalho da ficha somente abre a conversa, nunca envia uma mensagem.
   function zapEscola(f) {
     if (!f || f.id === 'vpub' || !f.elements || !f.elements.contato) return;
     var cz = f.elements.contato;
     var za = f.querySelector('[data-zapesc]');
     if (!za) {
-      // O atalho fica colado no campo de telefone, dentro do próprio rótulo.
       za = document.createElement('a');
       za.className = 'btn g';
       za.dataset.zapesc = '1';
@@ -458,24 +480,13 @@
       za.style.marginTop = '6px';
       cz.insertAdjacentElement('afterend', za);
     }
-    var tipo = f.elements.contatoTipo ? f.elements.contatoTipo.value : 'WhatsApp';
-    var digs = String(cz.value || '').replace(/\D/g, '');
-    if (/^fixo/i.test(tipo)) {
-      za.removeAttribute('href');
-      za.textContent = 'Número fixo, sem WhatsApp';
-      za.style.opacity = '.55';
-      za.style.pointerEvents = 'none';
-    } else if (digs.length >= 10) {
-      za.href = 'https://wa.me/' + (digs.length <= 11 ? '55' + digs : digs);
-      za.textContent = 'Abrir WhatsApp da escola';
-      za.style.opacity = '';
-      za.style.pointerEvents = '';
-    } else {
-      za.removeAttribute('href');
-      za.textContent = 'Abrir WhatsApp da escola (preencha o telefone)';
-      za.style.opacity = '.55';
-      za.style.pointerEvents = 'none';
-    }
+    var fixo = f.elements.contatoTipo && /^fixo/i.test(f.elements.contatoTipo.value);
+    var destino = fixo ? '' : telefoneVisitaBr(cz.value);
+    if (destino) za.href = 'https://wa.me/' + destino;
+    else za.removeAttribute('href');
+    za.textContent = fixo ? 'Número fixo, sem WhatsApp' : destino ? 'Abrir WhatsApp da escola' : 'Para abrir o WhatsApp, informe o DDD e o número';
+    za.style.opacity = destino ? '' : '.55';
+    za.style.pointerEvents = destino ? '' : 'none';
   }
   function hidratar(f, rec, rascunho) {
     if (!f) return;
@@ -1191,7 +1202,7 @@
   }
 
   function publico() {
-    return '<section class="card vpub"><h2 class=vph>Pedir uma visita</h2><div class="vintro"><h3>Solicitação de Agendamento | Mediação Cultural na Exposição do Sesc Piracicaba</h3><p>Olá! Ficamos felizes com o interesse do seu grupo em participar da Mediação Cultural na exposição Letras &amp; Filetes: Memória Afetiva e Latinidades, no Sesc Piracicaba.</p><p>Para que possamos organizar e preparar a visita da melhor maneira, pedimos que preencha o formulário com atenção e informe todos os dados solicitados.</p><p><strong>Atenção:</strong> o envio do formulário corresponde a uma pré-reserva da data e do horário escolhidos. O agendamento só será confirmado após o contato da nossa equipe, por e-mail. Se necessário, entraremos em contato para esclarecer dúvidas e alinhar os detalhes da visita.</p><h4>Algumas informações importantes antes de preencher:</h4><ul><li><strong>Transporte:</strong> neste momento, o ônibus do Sesc está disponível exclusivamente para grupos de Piracicaba. Grupos de outras cidades podem consultar a possibilidade do nosso transporte pelo e-mail <a href="mailto:agendamentoexposicao.piracicaba@sescsp.org.br">agendamentoexposicao.piracicaba@sescsp.org.br</a>.</li><li><strong>Quantidade de participantes:</strong> para utilizar o ônibus do Sesc, o grupo deverá ter no mínimo 30 e no máximo 44 pessoas.</li><li><strong>Observações:</strong> caso exista alguma particularidade sobre o grupo ou interesse em participar de outras atividades no dia da visita, utilize o campo "Observações" ao final do formulário.</li><li><strong>Alimentação no transporte:</strong> caso utilize o ônibus do Sesc, pedimos que não sejam consumidos alimentos no interior do veículo.</li><li><strong>Hidratação:</strong> recomendamos que cada participante traga sua própria garrafa de água, que poderá ser reabastecida nos bebedouros do Sesc durante a visita.</li></ul></div><form id=vpub novalidate><label>Escola ou grupo *<input name=escola required autocomplete=organization></label><label>Transporte *<select name=transporte><option>Transporte próprio</option><option value="Ônibus do Sesc">Ônibus do Sesc (só grupos de Piracicaba)</option></select></label><p class=vbusaviso data-tr hidden><b>Atenção:</b> para usar o ônibus do Sesc, garanta que o seu grupo tenha no mínimo 30 e no máximo 44 pessoas.</p><div class=medw data-tr data-ends hidden><label>Endereço de embarque (rua ou estrada e número, km ou s/n) *<input name=end required placeholder="Ex.: Estrada Exemplo, km 5" autocomplete=street-address></label><label>Bairro *<input name=bairro required placeholder="Bairro"></label><label>CEP *<input name=cep required inputmode=numeric autocomplete=postal-code placeholder="13400-000"></label><p class=mut>O ônibus do Sesc busca grupos somente em Piracicaba. A conta soma uma margem em cada trecho, para imprevisto.</p>' + mapHtml() + '</div><div class=medw data-tr hidden data-logres><b class=mlb>Horários do ônibus</b><div class=mut data-logmsg>Ao pedir o ônibus, informe o endereço. O embarque na origem e no destino aparecem aqui.</div></div><div class=vpcal data-vpcal><input name=data type=hidden><p class=mlb id=vpcal-label>Data *</p><div class=vpcal-nav><button type=button class="btn g" data-logact=vpcal-prev aria-label="Mês anterior">&#8592;</button><b data-vpcal-month aria-live=polite></b><button type=button class="btn g" data-logact=vpcal-next aria-label="Próximo mês">&#8594;</button></div><div class=vpcal-days data-vpcal-days role=group aria-labelledby=vpcal-label></div><p class=mut data-vpcal-sel aria-live=polite>Nenhuma data selecionada.</p></div><p class=mut>Com ônibus do Sesc, não há visita às segundas, sábados, domingos, feriados e no Carnaval. Com transporte próprio, não há visita às segundas.</p><label>Horário da visita no Sesc *<select name=hora required><option value="">Escolha a data primeiro</option></select></label><p class=mut data-onibushint hidden>Mostrando só os horários que o ônibus consegue cumprir neste dia, já com o trajeto do endereço informado.</p><label>Nº de pessoas *<input name=alunos type=number min=1 max=500 required></label><label>Tipo de instituição *<select name=tipo>' + TIPOS.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') + '</select></label><label>Faixa etária / ano ou série *<input name=serie required></label><label>Responsável pelo agendamento *<input name=resp required autocomplete=name></label><label>Cargo do responsável pelo agendamento *<input name=cargo required autocomplete=organization-title></label><div class=medw data-zapwrap><b class=mlb>Telefone para combinarmos os detalhes da visita *</b><label>WhatsApp ou telefone<input name=contato type=tel autocomplete=tel required inputmode=tel></label><label>Este número é…<select name=contatoTipo><option>WhatsApp</option><option>Fixo (sem WhatsApp)</option></select></label><p class=mut>Se o número tiver WhatsApp, é por ele que a supervisão conversa com você sobre os detalhes e possíveis ajustes da visita.</p></div><label>E-mail do responsável pelo agendamento *<input name=email type=email autocomplete=email required></label><label>Telefone da escola *<input name=telEscola type=tel inputmode=tel required autocomplete=off></label><div class=medw><b class=mlb>Quem acompanhará o grupo no dia da visita *</b><label>Nome de quem acompanhará o grupo<input name=acompNome required autocomplete=off></label><label>Telefone de quem acompanhará o grupo<input name=acompFone type=tel inputmode=tel required autocomplete=off></label><p class=mut>O contato de quem acompanha o grupo fica restrito à supervisão.</p></div><label>Há algum interesse pedagógico específico para esta visita? *<textarea name=interesse rows=2 required></textarea></label><label>Pessoas com deficiência (quantas e qual) *<input name=pcd required></label><label>Observações da visita<textarea name=obs rows=3 placeholder="Acessibilidade, interesses, temas"></textarea></label><div class=vfoot><label class="chk vaviso"><input type=checkbox name=ciencia> <span>Declaro estar ciente de que o preenchimento desse formulário <b>NÃO GARANTE O AGENDAMENTO DA VISITA</b>, esta será confirmada após o contato do SESC Piracicaba via e-mails ou telefone.</span></label><label class=chk><input type=checkbox name=lgpd> Li a política de privacidade e autorizo o uso desses dados para analisar e agendar a visita.</label><button type=button class="btn g" data-logact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Enviar solicitação</button></div></form></section>';
+    return '<section class="card vpub"><h2 class=vph>Pedir uma visita</h2><div class="vintro"><h3>Solicitação de Agendamento | Mediação Cultural na Exposição do Sesc Piracicaba</h3><p>Olá! Ficamos felizes com o interesse do seu grupo em participar da Mediação Cultural na exposição Letras &amp; Filetes: Memória Afetiva e Latinidades, no Sesc Piracicaba.</p><p>Para que possamos organizar e preparar a visita da melhor maneira, pedimos que preencha o formulário com atenção e informe todos os dados solicitados.</p><p><strong>Atenção:</strong> o envio do formulário corresponde a uma pré-reserva da data e do horário escolhidos. O agendamento só será confirmado após o contato da nossa equipe, por e-mail. Se necessário, entraremos em contato para esclarecer dúvidas e alinhar os detalhes da visita.</p><h4>Algumas informações importantes antes de preencher:</h4><ul><li><strong>Transporte:</strong> neste momento, o ônibus do Sesc está disponível exclusivamente para grupos de Piracicaba. Grupos de outras cidades podem consultar a possibilidade do nosso transporte pelo e-mail <a href="mailto:agendamentoexposicao.piracicaba@sescsp.org.br">agendamentoexposicao.piracicaba@sescsp.org.br</a>.</li><li><strong>Quantidade de participantes:</strong> para utilizar o ônibus do Sesc, o grupo deverá ter no mínimo 30 e no máximo 44 pessoas.</li><li><strong>Observações:</strong> caso exista alguma particularidade sobre o grupo ou interesse em participar de outras atividades no dia da visita, utilize o campo "Observações" ao final do formulário.</li><li><strong>Alimentação no transporte:</strong> caso utilize o ônibus do Sesc, pedimos que não sejam consumidos alimentos no interior do veículo.</li><li><strong>Hidratação:</strong> recomendamos que cada participante traga sua própria garrafa de água, que poderá ser reabastecida nos bebedouros do Sesc durante a visita.</li></ul></div><form id=vpub novalidate><label>Escola ou grupo *<input name=escola required autocomplete=organization></label><label>Transporte *<select name=transporte><option>Transporte próprio</option><option value="Ônibus do Sesc">Ônibus do Sesc (só grupos de Piracicaba)</option></select></label><p class=vbusaviso data-tr hidden><b>Atenção:</b> para usar o ônibus do Sesc, garanta que o seu grupo tenha no mínimo 30 e no máximo 44 pessoas.</p><div class=medw data-tr data-ends hidden><label>Endereço de embarque (rua ou estrada e número, km ou s/n) *<input name=end required placeholder="Ex.: Estrada Exemplo, km 5" autocomplete=street-address></label><label>Bairro *<input name=bairro required placeholder="Bairro"></label><label>CEP *<input name=cep required inputmode=numeric autocomplete=postal-code placeholder="13400-000"></label><p class=mut>O ônibus do Sesc busca grupos somente em Piracicaba. A conta soma uma margem em cada trecho, para imprevisto.</p>' + mapHtml() + '</div><div class=medw data-tr hidden data-logres><b class=mlb>Horários do ônibus</b><div class=mut data-logmsg>Ao pedir o ônibus, informe o endereço. O embarque na origem e no destino aparecem aqui.</div></div><div class=vpcal data-vpcal><input name=data type=hidden><p class=mlb id=vpcal-label>Data *</p><div class=vpcal-nav><button type=button class="btn g" data-logact=vpcal-prev aria-label="Mês anterior">&#8592;</button><b data-vpcal-month aria-live=polite></b><button type=button class="btn g" data-logact=vpcal-next aria-label="Próximo mês">&#8594;</button></div><div class=vpcal-days data-vpcal-days role=group aria-labelledby=vpcal-label></div><p class=mut data-vpcal-sel aria-live=polite>Nenhuma data selecionada.</p></div><p class=mut>Com ônibus do Sesc, não há visita às segundas, sábados, domingos, feriados e no Carnaval. Com transporte próprio, não há visita às segundas.</p><label>Horário da visita no Sesc *<select name=hora required><option value="">Escolha a data primeiro</option></select></label><p class=mut data-onibushint hidden>Mostrando só os horários que o ônibus consegue cumprir neste dia, já com o trajeto do endereço informado.</p><label>Nº de pessoas *<input name=alunos type=number min=1 max=500 required></label><label>Tipo de instituição *<select name=tipo>' + TIPOS.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') + '</select></label><label>Faixa etária / ano ou série *<input name=serie required></label><label>Responsável pelo agendamento *<input name=resp required autocomplete=name></label><label>Cargo do responsável pelo agendamento *<input name=cargo required autocomplete=organization-title></label><div class=medw data-zapwrap><b class=mlb>Telefone para combinarmos os detalhes da visita *</b>' + campoContatoVisita('WhatsApp ou telefone com DDD', '', true) + '<label>Este número é…<select name=contatoTipo><option>WhatsApp</option><option>Fixo (sem WhatsApp)</option></select></label><p class=mut>Se o número tiver WhatsApp, é por ele que a supervisão conversa com você sobre os detalhes e possíveis ajustes da visita.</p></div><label>E-mail do responsável pelo agendamento *<input name=email type=email autocomplete=email required></label><label>Telefone da escola *<input name=telEscola type=tel inputmode=tel required autocomplete=off></label><div class=medw><b class=mlb>Quem acompanhará o grupo no dia da visita *</b><label>Nome de quem acompanhará o grupo<input name=acompNome required autocomplete=off></label><label>Telefone de quem acompanhará o grupo<input name=acompFone type=tel inputmode=tel required autocomplete=off></label><p class=mut>O contato de quem acompanha o grupo fica restrito à supervisão.</p></div><label>Há algum interesse pedagógico específico para esta visita? *<textarea name=interesse rows=2 required></textarea></label><label>Pessoas com deficiência (quantas e qual) *<input name=pcd required></label><label>Observações da visita<textarea name=obs rows=3 placeholder="Acessibilidade, interesses, temas"></textarea></label><div class=vfoot><label class="chk vaviso"><input type=checkbox name=ciencia> <span>Declaro estar ciente de que o preenchimento desse formulário <b>NÃO GARANTE O AGENDAMENTO DA VISITA</b>, esta será confirmada após o contato do SESC Piracicaba via e-mails ou telefone.</span></label><label class=chk><input type=checkbox name=lgpd> Li a política de privacidade e autorizo o uso desses dados para analisar e agendar a visita.</label><button type=button class="btn g" data-logact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Enviar solicitação</button></div></form></section>';
   }
 
   function bootPublico() {
@@ -1483,7 +1494,10 @@
     if (!d.interesse) return avisar('Conte se há algum interesse pedagógico específico. Se não houver, escreva "não há".');
     if (!d.pcd) return avisar('Informe se há pessoas com deficiência no grupo.');
     if (d.estendida && !f._extAtiva) return avisar('A permanência estendida ainda não está disponível. Use o botão Preciso de ajuda para falar com a supervisão.');
-    if (!d.contato) return avisar('Informe um telefone.');
+    if (!d.contato || validarContatoPublico(f)) {
+      f.elements.contato.focus();
+      return avisar(d.contato ? f.querySelector('#vcontato-erro').textContent : 'Informe um telefone com DDD.');
+    }
     if (!EMAIL.test(d.email)) return avisar('Informe um e-mail válido.');
     if (!d.ciencia) return avisar('Marque a declaração de ciência: o envio é uma pré-reserva e a visita só é confirmada pelo Sesc.');
     if (!d.lgpd) return avisar('Leia a política de privacidade e marque a autorização.');
@@ -1525,6 +1539,7 @@
   function onChange(e) {
     var f = e.target.closest && e.target.closest('form');
     if (!f) return;
+    if (f.id === 'vpub' && e.target.name === 'contato') validarContatoPublico(f);
     if (campoEmbarqueManual(e.target)) { f._mapEndRow = e.target.closest('[data-parada]'); atualizarEnderecoManual(f); }
     if (e.target.matches('[data-manual-hora]') && e.target.value) {
       f.elements.hora.value = e.target.value;
@@ -1569,6 +1584,10 @@
   function onInput(e) {
     var f = e.target.closest && e.target.closest('form');
     if (!f) return;
+    if (e.target.name === 'contato') {
+      if (f.id !== 'vpub') zapEscola(f);
+      else if (e.target.hasAttribute('aria-invalid')) validarContatoPublico(f);
+    }
     if (f.id === 'logcfg' || f.id === 'logmail') f.dataset.user = '1';
     if (e.target.name === 'fim' && !e.target.readOnly) e.target.dataset.user = '1';
     if (e.target.name === 'hora' && e.target.dataset && e.target.dataset.slot != null) {
