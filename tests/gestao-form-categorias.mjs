@@ -10,7 +10,7 @@ assert.ok(s.includes('.fsec{grid-column:1/-1;'), 'CSS da seção');
 const start = s.indexOf("agendamentos:{t:'Agendamentos");
 assert.ok(start > 0, 'seção agendamentos');
 const trecho = s.slice(s.indexOf('f:[', start), s.indexOf(',r:i=>', start));
-const TIPOS = new Set(['text','agdata','slot','number','select','textarea','ends','busbox','estbox','drv','contatoVisita','meds','posmed','sec']);
+const TIPOS = new Set(['text','agdata','slot','number','select','textarea','ends','busbox','estbox','drv','contatoVisita','lotacaoVisita','meds','posmed','sec']);
 const ordem = [...trecho.matchAll(/\['([^']*)','([^']*)','([^']*)'/g)].map(m => [m[1], m[2], m[3]]).filter(x => TIPOS.has(x[2]));
 const secs = ordem.filter(x => x[2] === 'sec').map(x => x[1]);
 assert.deepEqual(secs, ['O grupo', 'Transporte', 'A visita', 'Responsável pelo agendamento', 'Equipe do Sesc e pós-visita'], 'categorias na ordem');

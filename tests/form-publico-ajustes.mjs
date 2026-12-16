@@ -7,7 +7,8 @@ const idx=readFileSync('index.html','utf8');
 // Estrutura do formulário público
 const i0=js.indexOf('  function publico() {'), i1=js.indexOf('\n  }',i0)+4;
 const c0=js.indexOf('  function campoContatoVisita('), c1=js.indexOf('\n  }',c0)+4;
-const pub=js.slice(c0,c1)+'\n'+js.slice(i0,i1);
+const l0=js.indexOf('  var seqCampoLotacao'), l1=js.indexOf('  function erroLotacaoVisita',l0);
+const pub=js.slice(c0,c1)+'\n'+js.slice(l0,l1)+'\n'+js.slice(i0,i1);
 const html=runInNewContext(`${pub}\npublico()`,{TIPOS:['Particular','Escola Estadual'],esc:s=>s,mapHtml:()=>'',rowEnd:()=>''});
 // Abertura do PDF, inclusive as orientações que ainda não estavam no site.
 assert.match(html,/Solicitação de Agendamento \| Mediação Cultural na Exposição do Sesc Piracicaba/);
