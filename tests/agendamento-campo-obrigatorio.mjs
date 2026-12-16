@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const index=readFileSync('index.html','utf8');
+const start=index.indexOf('let agCampoAvisoId=0;'),end=index.indexOf('function preparaEventoEquipe(',start);
+const fields=[], avisos=[], listeners={};
+const attrs=new Map([['aria-describedby','ajuda']]);
+const f={elements:fields,querySelectorAll:q=>q==='[data-ag-invalido]'?fields.filter(x=>x.dataset.agInvalido):avisos.filter(x=>!x.removido),querySelector:q=>f.querySelectorAll(q)[0]};
+const input={name:'data',dataset:{},form:f,closest:()=>null,getAttribute:k=>attrs.get(k),setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k),after:a=>avisos.push(a),focus(){this.foco=true},scrollIntoView(){this.visivel=true}};fields.push(input);
+const document={createElement:()=>({dataset:{},setAttribute(){},remove(){this.removido=true}}),addEventListener:(event,fn)=>listeners[event]=fn};
+const erro=runInNewContext(index.slice(start,end)+'\nagCampo',{document});
+assert.equal(erro(f,'data','Informe a data.'),'Informe a data.');
+assert.equal(attrs.get('aria-invalid'),'true');assert.equal(attrs.get('aria-describedby'),`ajuda ${avisos[0].id}`);assert.ok(input.foco&&input.visivel);assert.equal(avisos[0].textContent,'Informe a data.');
+listeners.input({target:input});assert.equal(attrs.has('aria-invalid'),false);assert.equal(attrs.get('aria-describedby'),'ajuda');assert.equal(avisos[0].removido,true);
+assert.match(index,/if\(c!=='agendamentos'&&\(req=='file'\?!files.length:!d\[req\]\)\)/);
+assert.match(index,/if\(c=='agendamentos'\)\{agLimpaCampo\(f\)[^\n]*?if\(!d\.escola\)return toast\(agCampo\(f,'escola'/);
+console.log('PASS: aviso junto do campo, foco, semântica de erro e limpeza; o cabeçalho não é campo obrigatório.');

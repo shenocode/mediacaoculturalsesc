@@ -584,8 +584,9 @@
       if (box) box.textContent = 'Não consegui calcular o trajeto agora. A supervisão pode confirmar o embarque.';
     }
   }
-  async function preparar(d, f) {
+  async function preparar(d, f, marcarCampo) {
     if (!f) return '';
+    var falta = function (nome, msg) { return marcarCampo ? marcarCampo(nome, msg) : msg; };
     var bus = d.transporte === 'Ônibus do Sesc';
     var ends = endsDe(f);
     d.enderecos = bus ? ends : [];
@@ -607,8 +608,8 @@
     var anterior = f.dataset.vid && API.visitas ? (API.visitas() || []).find(function (x) { return x.id === f.dataset.vid; }) : null;
     var ocupa = !!OCUPA[d.status || 'Agendado'];
     var visitaIgual = !!(anterior && !d.novaOcorrencia && OCUPA[anterior.status || 'Agendado'] && anterior.data === d.data && anterior.hora === d.hora && anterior.transporte === d.transporte && String(anterior.fim || '') === String(f.elements.fim && f.elements.fim.value || ''));
-    if (!d.data) return 'Informe a data.';
-    if (ocupa && !horaOk(d.hora)) return 'Informe o horário da visita.';
+    if (!d.data) return falta('data', 'Informe a data.');
+    if (ocupa && !horaOk(d.hora)) return falta('hora', 'Informe o horário da visita no Sesc.');
     if (!bus) {
       if (ocupa && !visitaIgual) {
         var confProprio = await conferirManual(d, f, true);
@@ -622,7 +623,7 @@
       if (fimProprio) d.fim = fimProprio;
       return '';
     }
-    if (!ends.length) return 'No ônibus do Sesc, informe o endereço de embarque';
+    if (!ends.length) return falta('end', 'Informe o endereço de embarque do ônibus do Sesc.');
     var manual = !est && !!(f.elements.logmanual && f.elements.logmanual.checked);
     if (manual) {
       if (ocupa && !visitaIgual) {
@@ -639,7 +640,8 @@
       d.busLivreHora = d.embSesc;
       d.busLivreEndereco = ends[0];
       if (horarioLivre() && (!d.embOrigem || !d.embSesc)) { d.logisticaManual = false; return semBloqueio(d, 'Horário definido pela supervisão, embarque a confirmar.'); }
-      if (!d.embOrigem || !d.embSesc) return 'Informe o embarque e a volta, ou desmarque o ajuste manual para o sistema calcular.';
+      if (!d.embOrigem) return falta('embOrigem', 'Informe o horário de embarque na origem ou desmarque o ajuste manual.');
+      if (!d.embSesc) return falta('embSesc', 'Informe o horário de saída do Sesc para a volta ou desmarque o ajuste manual.');
       if (d.hora && d.fim && d.fim <= d.hora) return 'O fim da mediação precisa ser depois do início';
       return '';
     }
