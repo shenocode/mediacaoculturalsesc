@@ -270,15 +270,20 @@
   function atualizarDisponManual(f) {
     var box = f && f.querySelector('[data-manual-dispon]');
     if (!box) return;
-    clearTimeout(f._manualTimer);
     box.hidden = !formularioManual(f);
-    if (box.hidden) { f._manualChave = ''; f._manualConsulta = null; return; }
-    var p = pedidoManual(f);
-    var chave = JSON.stringify(p);
-    if (f._manualChave === chave && f._manualConsulta) {
-      mostrarSugestoesManual(f, p, f._manualConsulta);
+    if (box.hidden) {
+      clearTimeout(f._manualTimer);
+      f._manualChave = '';
+      f._manualConsulta = null;
       return;
     }
+    var p = pedidoManual(f);
+    var chave = JSON.stringify(p);
+    if (f._manualChave === chave) {
+      if (f._manualConsulta) mostrarSugestoesManual(f, p, f._manualConsulta);
+      return; // A mesma consulta já está agendada, em andamento ou pronta.
+    }
+    clearTimeout(f._manualTimer);
     var pedido = f._manualSeq = (f._manualSeq || 0) + 1;
     f._manualChave = chave;
     f._manualConsulta = null;
