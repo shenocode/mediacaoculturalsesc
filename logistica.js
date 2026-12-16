@@ -132,8 +132,40 @@
   function gestorAg() { return !!window.__logGestorAg?.(); }
   function podeAcomp() { return supervision() || gestorAg(); }
 
+  function partesEmbarque(valor) {
+    if (typeof valor === 'string') return {endereco: valor.trim(), bairro: '', cep: ''};
+    var v = valor || {};
+    return {endereco: String(v.endereco || '').trim(), bairro: String(v.bairro || '').trim(), cep: String(v.cep || '').trim()};
+  }
+  function textoEmbarque(v) {
+    return v.endereco ? [v.endereco, v.bairro, v.cep && 'CEP ' + v.cep].filter(Boolean).join(', ') : '';
+  }
   function rowEnd(valor) {
-    return '<div class=endrow><label>Endereço de embarque<input name=end value="' + esc(valor || '') + '" placeholder="Rua, número, bairro, cidade" autocomplete=street-address enterkeyhint=done></label><button type=button class="btn g" data-logact=tirar-end aria-label="Tirar endereço">✕</button></div>';
+    var v = partesEmbarque(valor);
+    return '<div class="endrow endrow-manual" data-parada>'
+      + '<label>Endereço de embarque<input name=end value="' + esc(v.endereco) + '" placeholder="Rua ou estrada e número, km ou s/n" autocomplete=street-address enterkeyhint=done></label>'
+      + '<label>Bairro<input name=endBairro value="' + esc(v.bairro) + '" placeholder="Bairro" autocomplete=address-level3 enterkeyhint=done></label>'
+      + '<label>CEP<input name=endCep value="' + esc(v.cep) + '" placeholder="00000-000" inputmode=numeric autocomplete=postal-code enterkeyhint=done></label>'
+      + '<button type=button class="btn g" data-logact=tirar-end aria-label="Tirar endereço">✕</button></div>';
+  }
+  function lerParada(row) {
+    var val = function (n) { var e = row.querySelector('[name=' + n + ']'); return e ? e.value : ''; };
+    return partesEmbarque({endereco: val('end'), bairro: val('endBairro'), cep: val('endCep')});
+  }
+  function rascunhoEmbarques(f) {
+    return Array.from(f.querySelectorAll('[data-parada]'), lerParada).slice(0, 4);
+  }
+  function embarquesDaFicha(rec) {
+    var completos = Array.isArray(rec.enderecos) ? rec.enderecos : [];
+    var detalhados = Array.isArray(rec.enderecosDetalhados) ? rec.enderecosDetalhados : [];
+    return completos.map(function (endereco, i) {
+      var v = partesEmbarque(detalhados[i]);
+      // Um endereço de uma ficha antiga ou editada por uma versão anterior não é adivinhado.
+      return v.endereco && textoEmbarque(v) === endereco ? v : partesEmbarque(endereco);
+    });
+  }
+  function campoEmbarqueManual(input) {
+    return !!(input && ['end', 'endBairro', 'endCep'].indexOf(input.name) >= 0 && formularioManual(input.form));
   }
   function mapHtml() {
     return '<div class=medw data-mapwrap hidden><p class=mut data-maphint>Confira no mapa se o endereço de embarque está certo.</p><div class=logmap><iframe data-map title="Mapa do endereço de embarque" loading=lazy referrerpolicy=no-referrer-when-downgrade></iframe></div></div>';
@@ -152,7 +184,15 @@
       return;
     }
     wrap.hidden = false;
-    var q = ends[0] + (/,?\s*brasil$/i.test(ends[0]) ? '' : ', Brasil');
+    var alvo = ends[0];
+    var linha = f._mapEndRow;
+    if (linha && f.contains(linha)) alvo = textoEmbarque(lerParada(linha)) || alvo;
+    var dica = wrap.querySelector('[data-maphint]');
+    if (dica && f.id !== 'vpub') {
+      var i = ends.indexOf(alvo);
+      dica.textContent = ends.length > 1 && i >= 0 ? 'Confira no mapa o endereço de embarque ' + (i + 1) + ' de ' + ends.length + '.' : 'Confira no mapa se o endereço de embarque está certo.';
+    }
+    var q = alvo + (/,?\s*brasil$/i.test(alvo) ? '' : ', Brasil');
     var src = 'https://maps.google.com/maps?q=' + encodeURIComponent(q) + '&hl=pt-BR&z=16&output=embed';
     if (iframe.dataset.q !== q) {
       iframe.dataset.q = q;
@@ -176,7 +216,7 @@
     var list = Array.isArray(v) ? v.filter(Boolean) : [];
     if (!list.length) list = [''];
     var varios = list.length > 1;
-    return '<div class=medw data-tr data-ends hidden><label class=chk><input type=checkbox name=varios' + (varios ? ' checked' : '') + '> Embarque em mais de um endereço, antes de ir ao Sesc</label><div data-endlist>' + list.map(rowEnd).join('') + '</div><p data-maiswrap' + (varios ? '' : ' hidden') + '><button type=button class="btn g" data-logact=mais-end>Incluir outro endereço</button></p><p class=mut data-maiswrap' + (varios ? '' : ' hidden') + '>A conta soma uma margem em cada trecho, para imprevisto.</p>' + mapHtml() + '</div>';
+    return '<div class=medw data-tr data-ends hidden><label class=chk><input type=checkbox name=varios' + (varios ? ' checked' : '') + '> Embarque em mais de um endereço, antes de ir ao Sesc</label><p class=mut data-embarque-legado hidden>Endereços antigos continuam inteiros no primeiro campo de cada parada. Você não precisa separá-los para editar a ficha. Se for separar, mova bairro e CEP sem duplicar.</p><div data-endlist>' + list.map(rowEnd).join('') + '</div><p data-maiswrap' + (varios ? '' : ' hidden') + '><button type=button class="btn g" data-logact=mais-end>Incluir outro endereço</button></p><p class=mut data-maiswrap' + (varios ? '' : ' hidden') + '>A conta soma uma margem em cada trecho, para imprevisto.</p>' + mapHtml() + '</div>';
   }
   function busHtml() {
     var ed = supervision();
@@ -437,14 +477,20 @@
       za.style.pointerEvents = 'none';
     }
   }
-  function hidratar(f, rec) {
+  function hidratar(f, rec, rascunho) {
     if (!f) return;
     rec = rec || {};
     if (rec.id) f.dataset.vid = rec.id;
     var list = f.querySelector('[data-endlist]');
-    if (list && Array.isArray(rec.enderecos) && rec.enderecos.length) {
-      list.innerHTML = rec.enderecos.map(rowEnd).join('');
-      if (f.elements.varios) f.elements.varios.checked = rec.enderecos.length > 1;
+    if (list) {
+      var daFicha = embarquesDaFicha(rec);
+      var linhas = Array.isArray(rascunho) && rascunho.length ? rascunho.slice(0, 4).map(partesEmbarque) : daFicha;
+      if (linhas.length) {
+        list.innerHTML = linhas.map(rowEnd).join('');
+        if (f.elements.varios && linhas.length > 1) f.elements.varios.checked = true;
+      }
+      var legado = f.querySelector('[data-embarque-legado]');
+      if (legado) legado.hidden = !daFicha.some(function (v) { return v.endereco && !v.bairro && !v.cep; });
     }
     if (f.elements.fim && rec.fim) f.elements.fim.value = rec.fim;
     if (f.elements.embOrigem && rec.embOrigem) f.elements.embOrigem.value = rec.embOrigem;
@@ -537,6 +583,7 @@
     f.dataset.logpend = r && r.pendente ? '1' : '';
   }
   function endsDe(f) {
+    if (f.id !== 'vpub' && f.querySelector?.('[data-endlist]')) return rascunhoEmbarques(f).map(textoEmbarque).filter(Boolean);
     return Array.prototype.map.call(f.querySelectorAll('[name=end]'), function (el) {
       var v = el.value.trim();
       if (v && f.id === 'vpub') {
@@ -586,7 +633,7 @@
   }
   async function preparar(d, f, marcarCampo) {
     if (!f) return '';
-    var falta = function (nome, msg) { return marcarCampo ? marcarCampo(nome, msg) : msg; };
+    var falta = function (nome, msg, alvo) { return marcarCampo ? marcarCampo(nome, msg, alvo) : msg; };
     var bus = d.transporte === 'Ônibus do Sesc';
     var ends = endsDe(f);
     d.enderecos = bus ? ends : [];
@@ -606,6 +653,10 @@
     d.extensaoMotivo = '';
     d.extensaoMax = '';
     var anterior = f.dataset.vid && API.visitas ? (API.visitas() || []).find(function (x) { return x.id === f.dataset.vid; }) : null;
+    if (f.querySelector('[data-endlist]')) {
+      var detalhados = bus ? rascunhoEmbarques(f).filter(function (v) { return !!v.endereco; }) : [];
+      if (detalhados.some(function (v) { return v.bairro || v.cep; }) || (anterior && Array.isArray(anterior.enderecosDetalhados))) d.enderecosDetalhados = detalhados;
+    }
     var ocupa = !!OCUPA[d.status || 'Agendado'];
     var visitaIgual = !!(anterior && !d.novaOcorrencia && OCUPA[anterior.status || 'Agendado'] && anterior.data === d.data && anterior.hora === d.hora && anterior.transporte === d.transporte && String(anterior.fim || '') === String(f.elements.fim && f.elements.fim.value || ''));
     if (!d.data) return falta('data', 'Informe a data.');
@@ -623,6 +674,8 @@
       if (fimProprio) d.fim = fimProprio;
       return '';
     }
+    var parcial = Array.from(f.querySelectorAll('[data-parada]')).find(function (row) { var v = lerParada(row); return !v.endereco && (v.bairro || v.cep); });
+    if (parcial) return falta('end', 'Informe o endereço de embarque desta parada.', parcial.querySelector('[name=end]'));
     if (!ends.length) return falta('end', 'Informe o endereço de embarque do ônibus do Sesc.');
     var manual = !est && !!(f.elements.logmanual && f.elements.logmanual.checked);
     if (manual) {
@@ -1463,7 +1516,7 @@
   function onChange(e) {
     var f = e.target.closest && e.target.closest('form');
     if (!f) return;
-    if (e.target.name === 'end' && formularioManual(f)) atualizarEnderecoManual(f);
+    if (campoEmbarqueManual(e.target)) { f._mapEndRow = e.target.closest('[data-parada]'); atualizarEnderecoManual(f); }
     if (e.target.matches('[data-manual-hora]') && e.target.value) {
       f.elements.hora.value = e.target.value;
       f.elements.hora.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1498,9 +1551,10 @@
   }
   function enterEnderecoManual(e) {
     var input = e.target;
-    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.key !== 'Enter' || !input || input.name !== 'end' || !formularioManual(input.form)) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.key !== 'Enter' || !campoEmbarqueManual(input)) return;
     // Enter no endereço atualiza o mapa. O botão continua sendo a forma de salvar.
     e.preventDefault();
+    input.form._mapEndRow = input.closest('[data-parada]');
     atualizarEnderecoManual(input.form);
   }
   function onInput(e) {
@@ -1514,7 +1568,8 @@
       sugerirFimProprio(f);
       prever(f);
     }
-    if (e.target.name === 'end') {
+    if (e.target.name === 'end' || campoEmbarqueManual(e.target)) {
+      if (campoEmbarqueManual(e.target)) f._mapEndRow = e.target.closest('[data-parada]');
       if (f.elements.excecaoDispon) f.elements.excecaoDispon.checked = false;
       clearTimeout(atualizarMapa._t);
       atualizarMapa._t = setTimeout(function () { atualizarMapa(f); }, 400);
@@ -1662,9 +1717,15 @@
     if (act === 'tirar-end') {
       e.preventDefault();
       var rows = f ? f.querySelectorAll('.endrow') : [];
-      if (rows.length <= 1) { var inp = b.closest('.endrow').querySelector('input'); if (inp) inp.value = ''; return; }
-      b.closest('.endrow').remove();
-      if (f) prever(f);
+      var row = b.closest('.endrow');
+      if (!row) return;
+      if (rows.length <= 1) row.querySelectorAll('input').forEach(function (el) { el.value = ''; });
+      else row.remove();
+      if (f) {
+        if (f._mapEndRow === row) f._mapEndRow = null;
+        if (f.elements.excecaoDispon) f.elements.excecaoDispon.checked = false;
+        atualizarEnderecoManual(f);
+      }
       return;
     }
     if (act === 'limpar-dia') {
@@ -1748,7 +1809,7 @@
   if (!document.getElementById('log-css')) {
     var s = document.createElement('style');
     s.id = 'log-css';
-    s.textContent = '[data-manual-dispon][hidden],[data-manual-excecao][hidden]{display:none} [data-manual-dispon]{min-width:0} @media(max-width:600px){form[data-c=agendamentos] .logmap iframe,#agf .logmap iframe,#bkf .logmap iframe{height:180px}} [data-manual-dispon] .chk{align-items:flex-start} [data-manual-dispon] .chk input{flex:none} .vpub a{overflow-wrap:anywhere}#logcal .calbar a.btn{text-decoration:none;color:#fff}#logcal .calbar .btn.mn{background:#c4301b;color:#fff;font-size:15px;padding:8px 14px}#logcal .sharewrap{display:contents}#logcal .calbar{flex-wrap:wrap}#logcal .sharemenu[hidden]{display:none}#logcal .sharemenu{display:grid;gap:6px;background:#fff;border:1.5px solid #ead9a4;border-radius:10px;padding:8px;box-shadow:0 4px 14px rgba(0,0,0,.18);flex-basis:100%;order:9;margin:2px 0}.medw input[type=time][readonly]{background:#f4f1e8}.vpub{max-width:760px;margin:0 auto}#vpub .vfoot{grid-column:1/-1;display:grid;grid-template-columns:auto auto;grid-template-areas:"aviso aviso" "consent consent" "privacy submit";justify-content:space-between;align-items:center;gap:12px 16px;margin-top:2px;padding-top:12px;border-top:1.5px solid #ead9a4}#vpub .vfoot .chk{grid-area:consent;align-items:flex-start;gap:10px;margin:0;font-size:14.5px;font-weight:700;line-height:1.4}#vpub .vfoot .chk input{width:18px;height:18px;min-width:18px;margin:2px 0 0;padding:0;flex:none;accent-color:#2d2e5f}#vpub .vfoot .vaviso{grid-area:aviso;background:#fdf1d0;border:1.5px solid #e2d3a4;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.45;display:flex;align-items:flex-start;gap:10px;font-weight:400;cursor:pointer}#vpub .vfoot .vaviso input{width:18px;height:18px;min-width:18px;margin:1px 0 0;padding:0;flex:none;accent-color:#c4301b}#vpub .vfoot .btn{align-self:center;width:auto;margin:0;white-space:nowrap}#vpub .vfoot [data-logact=privacidade]{grid-area:privacy;justify-self:start}#vpub .vfoot [type=submit]{grid-area:submit;justify-self:end}@media(max-width:700px){#vpub .vfoot{grid-template-columns:1fr;grid-template-areas:"aviso" "consent" "privacy" "submit"}#vpub .vfoot .btn{width:100%;white-space:normal;justify-self:stretch}}.vpub h2{font-family:Bevan,Georgia,serif;font-weight:400;color:#2d2e5f;font-size:1.6rem}.vpub .vph{text-align:center}.vpub .vintro{line-height:1.5;margin-bottom:18px}.vpub .vintro h3,.vpub .vintro h4{margin:12px 0 8px}.vpub .vintro p{margin:0 0 10px}.vpub .vintro ul{padding-inline-start:1.3em;margin:0}.vpub .vintro li+li{margin-top:8px}.vpub .vintro a{overflow-wrap:anywhere}.vpcal{min-width:0}.vpcal-nav{display:flex;justify-content:space-between;align-items:center;gap:6px;text-align:center}.vpcal-nav .btn{margin:0;padding:6px 10px}.vpcal-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:8px 0;text-align:center;font-size:12px}.vpcal-days button{background:#fff;color:#2d2e5f;border:1px solid #b9b8ca;border-radius:6px;padding:0;min-height:40px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}.vpcal-days button:disabled{background:#eee;color:#6b6b6b;text-decoration:line-through;cursor:default}.vpcal-days button[aria-pressed=true]{background:#2d2e5f;color:#fff}.vpcal-days button:focus-visible{outline:2px solid #c4301b;outline-offset:1px}.vpub .vbusaviso{margin:0;padding:10px 12px;border-radius:10px;background:#fff3cd;border:1.5px solid #e0a800;color:#5c4400;font-size:14px;line-height:1.4}[data-logmsg]{white-space:pre-wrap}.endrow{display:flex;gap:8px;align-items:end}.endrow label{flex:1}.endrow .btn{flex:none}.logmap{margin-top:8px;border:1.5px solid #d4d4e0;border-radius:10px;overflow:hidden;background:#eef0f6}.logmap iframe{display:block;width:100%;height:220px;border:0}#logvisitas .it{align-items:end}#logcal .cg{min-width:0}#logcal .logchip{display:block;width:100%;margin-top:2px;padding:1px 4px;border-radius:4px;font:700 11px Nunito,sans-serif;line-height:1.2;text-align:left;white-space:normal;cursor:pointer}#logcal .logsol{background:#fff;color:#8a5a00;border:1.5px dashed #c48a12}#logcal .logfeito{background:#f6e4e4;color:#7a3030;border:1.5px solid #e4c4c4}#logcal .logchip.logbus{background:#d7f3ea;color:#0c6b5a;border:1.5px solid #9ed9c8;display:flex;flex-direction:column;align-items:flex-start;gap:1px;white-space:normal;text-align:left}#logcal .logchip.logbus.logsol{border-style:dashed}#logcal .logchip b{display:block;font-size:9px;letter-spacing:.02em;text-transform:uppercase}#logcal .logscroll{overflow:auto;max-width:100%;max-height:min(78vh,calc(100dvh - 7rem));overscroll-behavior:contain}#logcal .loggrade{border-collapse:separate;border-spacing:0;border-left:1px solid #ead9a4;min-width:1100px;font-size:12.5px}#logcal .loggrade th{position:sticky;top:0;z-index:3;background:#2d2e5f;color:#fff;font-weight:700;text-align:left;padding:6px 8px;white-space:nowrap;box-shadow:0 1px 0 #2d2e5f}#logcal .loggrade th:first-child{box-shadow:-1px 0 0 #2d2e5f,0 1px 0 #2d2e5f}#logcal .loggrade td{border-right:1px solid #ead9a4;border-bottom:1px solid #ead9a4;padding:6px 8px;vertical-align:top;background:#fff}#logcal .loggrade tbody tr:first-child td{border-top:1px solid #ead9a4}#logcal .loggrade tbody tr.logrow{cursor:pointer}#logcal .loggrade tbody tr.logrow:hover td{background:#fdf1d0}#logcal .loggrade td.mes{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:800;text-align:center;background:#f6e4e4;letter-spacing:.04em}#logcal .loggrade tr.bus td{background:#e5f6f0}#logcal .loggrade td.qtd{text-align:center;font-weight:800}#logcal .sttag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:800}#logcal .loglink{background:none;border:0;padding:0;color:#2d2e5f;font-weight:800;text-decoration:underline;cursor:pointer;font:inherit;text-align:left}#logcal .bustit{display:block;font-size:10px;font-weight:800;color:#0c6b5a;margin-top:2px}#logcal .loggrade tr.bus td.mes{background:#f6e4e4;color:#2d2e5f}html.sovis nav,html.sovis #authbtn,html.sovis .vsel{display:none!important}html.sovis [data-hhome]{cursor:default}#logdev>summary{display:block;cursor:pointer;background:#2d2e5f;color:#fff;border-radius:10px;padding:10px 14px;list-style:none;font-weight:800}#logdev>summary::-webkit-details-marker{display:none}#logdev>summary::before{content:"▸ "}#logdev[open]>summary::before{content:"▾ "}#logdev[open]>summary{margin-bottom:12px}#logdev:not([open])>:not(summary){display:none}#logmail{grid-template-columns:1fr}#logmail .btn{justify-self:start;width:auto}h2.logsec{margin:8px 2px 12px;font-size:1.55rem;line-height:1.2}.vconf{display:block;border:2.5px solid #2d2e5f;border-left:10px solid #ebb819;border-radius:12px;background:#fff;padding:12px 16px;margin:12px 0}.vconf-l{display:block;font:800 12px Nunito,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#c4301b;margin-bottom:4px}.vconf-t{display:block;font:800 1.35rem Nunito,sans-serif;color:#2d2e5f;line-height:1.25}.vconf-s{display:block;font:700 .95rem Nunito,sans-serif;color:#4a4b63;margin-top:4px}.logcomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.btn.vcomp{width:100%;font-size:1.1rem;padding:14px 18px}.vbus{display:grid;gap:8px;margin-top:6px}.vbus-r{display:flex;gap:12px;align-items:baseline}.vbus-t{font:800 1.2rem Nunito,sans-serif;color:#2d2e5f;min-width:62px;flex:none}#logcal .confok{color:#0c6b5a;font-weight:800}#logcal .conffalta{margin:0;padding-left:16px;color:#9a3d12;font-weight:700;font-size:12px}#logcal .conffalta li{margin:0 0 2px}';
+    s.textContent = '[data-manual-dispon][hidden],[data-manual-excecao][hidden]{display:none} [data-manual-dispon]{min-width:0} @media(max-width:600px){form[data-c=agendamentos] .logmap iframe,#agf .logmap iframe,#bkf .logmap iframe{height:180px}} [data-manual-dispon] .chk{align-items:flex-start} [data-manual-dispon] .chk input{flex:none} .vpub a{overflow-wrap:anywhere}#logcal .calbar a.btn{text-decoration:none;color:#fff}#logcal .calbar .btn.mn{background:#c4301b;color:#fff;font-size:15px;padding:8px 14px}#logcal .sharewrap{display:contents}#logcal .calbar{flex-wrap:wrap}#logcal .sharemenu[hidden]{display:none}#logcal .sharemenu{display:grid;gap:6px;background:#fff;border:1.5px solid #ead9a4;border-radius:10px;padding:8px;box-shadow:0 4px 14px rgba(0,0,0,.18);flex-basis:100%;order:9;margin:2px 0}.medw input[type=time][readonly]{background:#f4f1e8}.vpub{max-width:760px;margin:0 auto}#vpub .vfoot{grid-column:1/-1;display:grid;grid-template-columns:auto auto;grid-template-areas:"aviso aviso" "consent consent" "privacy submit";justify-content:space-between;align-items:center;gap:12px 16px;margin-top:2px;padding-top:12px;border-top:1.5px solid #ead9a4}#vpub .vfoot .chk{grid-area:consent;align-items:flex-start;gap:10px;margin:0;font-size:14.5px;font-weight:700;line-height:1.4}#vpub .vfoot .chk input{width:18px;height:18px;min-width:18px;margin:2px 0 0;padding:0;flex:none;accent-color:#2d2e5f}#vpub .vfoot .vaviso{grid-area:aviso;background:#fdf1d0;border:1.5px solid #e2d3a4;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.45;display:flex;align-items:flex-start;gap:10px;font-weight:400;cursor:pointer}#vpub .vfoot .vaviso input{width:18px;height:18px;min-width:18px;margin:1px 0 0;padding:0;flex:none;accent-color:#c4301b}#vpub .vfoot .btn{align-self:center;width:auto;margin:0;white-space:nowrap}#vpub .vfoot [data-logact=privacidade]{grid-area:privacy;justify-self:start}#vpub .vfoot [type=submit]{grid-area:submit;justify-self:end}@media(max-width:700px){#vpub .vfoot{grid-template-columns:1fr;grid-template-areas:"aviso" "consent" "privacy" "submit"}#vpub .vfoot .btn{width:100%;white-space:normal;justify-self:stretch}}.vpub h2{font-family:Bevan,Georgia,serif;font-weight:400;color:#2d2e5f;font-size:1.6rem}.vpub .vph{text-align:center}.vpub .vintro{line-height:1.5;margin-bottom:18px}.vpub .vintro h3,.vpub .vintro h4{margin:12px 0 8px}.vpub .vintro p{margin:0 0 10px}.vpub .vintro ul{padding-inline-start:1.3em;margin:0}.vpub .vintro li+li{margin-top:8px}.vpub .vintro a{overflow-wrap:anywhere}.vpcal{min-width:0}.vpcal-nav{display:flex;justify-content:space-between;align-items:center;gap:6px;text-align:center}.vpcal-nav .btn{margin:0;padding:6px 10px}.vpcal-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:8px 0;text-align:center;font-size:12px}.vpcal-days button{background:#fff;color:#2d2e5f;border:1px solid #b9b8ca;border-radius:6px;padding:0;min-height:40px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}.vpcal-days button:disabled{background:#eee;color:#6b6b6b;text-decoration:line-through;cursor:default}.vpcal-days button[aria-pressed=true]{background:#2d2e5f;color:#fff}.vpcal-days button:focus-visible{outline:2px solid #c4301b;outline-offset:1px}.vpub .vbusaviso{margin:0;padding:10px 12px;border-radius:10px;background:#fff3cd;border:1.5px solid #e0a800;color:#5c4400;font-size:14px;line-height:1.4}[data-logmsg]{white-space:pre-wrap}.endrow{display:flex;gap:8px;align-items:end}.endrow label{flex:1}.endrow-manual{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr) minmax(0,.8fr) auto;margin-top:6px}.endrow-manual label{min-width:0}@media(max-width:600px){.endrow-manual{grid-template-columns:minmax(0,1fr) minmax(0,.8fr) auto}.endrow-manual label:first-child{grid-column:1/-1}}.endrow .btn{flex:none}.logmap{margin-top:8px;border:1.5px solid #d4d4e0;border-radius:10px;overflow:hidden;background:#eef0f6}.logmap iframe{display:block;width:100%;height:220px;border:0}#logvisitas .it{align-items:end}#logcal .cg{min-width:0}#logcal .logchip{display:block;width:100%;margin-top:2px;padding:1px 4px;border-radius:4px;font:700 11px Nunito,sans-serif;line-height:1.2;text-align:left;white-space:normal;cursor:pointer}#logcal .logsol{background:#fff;color:#8a5a00;border:1.5px dashed #c48a12}#logcal .logfeito{background:#f6e4e4;color:#7a3030;border:1.5px solid #e4c4c4}#logcal .logchip.logbus{background:#d7f3ea;color:#0c6b5a;border:1.5px solid #9ed9c8;display:flex;flex-direction:column;align-items:flex-start;gap:1px;white-space:normal;text-align:left}#logcal .logchip.logbus.logsol{border-style:dashed}#logcal .logchip b{display:block;font-size:9px;letter-spacing:.02em;text-transform:uppercase}#logcal .logscroll{overflow:auto;max-width:100%;max-height:min(78vh,calc(100dvh - 7rem));overscroll-behavior:contain}#logcal .loggrade{border-collapse:separate;border-spacing:0;border-left:1px solid #ead9a4;min-width:1100px;font-size:12.5px}#logcal .loggrade th{position:sticky;top:0;z-index:3;background:#2d2e5f;color:#fff;font-weight:700;text-align:left;padding:6px 8px;white-space:nowrap;box-shadow:0 1px 0 #2d2e5f}#logcal .loggrade th:first-child{box-shadow:-1px 0 0 #2d2e5f,0 1px 0 #2d2e5f}#logcal .loggrade td{border-right:1px solid #ead9a4;border-bottom:1px solid #ead9a4;padding:6px 8px;vertical-align:top;background:#fff}#logcal .loggrade tbody tr:first-child td{border-top:1px solid #ead9a4}#logcal .loggrade tbody tr.logrow{cursor:pointer}#logcal .loggrade tbody tr.logrow:hover td{background:#fdf1d0}#logcal .loggrade td.mes{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:800;text-align:center;background:#f6e4e4;letter-spacing:.04em}#logcal .loggrade tr.bus td{background:#e5f6f0}#logcal .loggrade td.qtd{text-align:center;font-weight:800}#logcal .sttag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:800}#logcal .loglink{background:none;border:0;padding:0;color:#2d2e5f;font-weight:800;text-decoration:underline;cursor:pointer;font:inherit;text-align:left}#logcal .bustit{display:block;font-size:10px;font-weight:800;color:#0c6b5a;margin-top:2px}#logcal .loggrade tr.bus td.mes{background:#f6e4e4;color:#2d2e5f}html.sovis nav,html.sovis #authbtn,html.sovis .vsel{display:none!important}html.sovis [data-hhome]{cursor:default}#logdev>summary{display:block;cursor:pointer;background:#2d2e5f;color:#fff;border-radius:10px;padding:10px 14px;list-style:none;font-weight:800}#logdev>summary::-webkit-details-marker{display:none}#logdev>summary::before{content:"▸ "}#logdev[open]>summary::before{content:"▾ "}#logdev[open]>summary{margin-bottom:12px}#logdev:not([open])>:not(summary){display:none}#logmail{grid-template-columns:1fr}#logmail .btn{justify-self:start;width:auto}h2.logsec{margin:8px 2px 12px;font-size:1.55rem;line-height:1.2}.vconf{display:block;border:2.5px solid #2d2e5f;border-left:10px solid #ebb819;border-radius:12px;background:#fff;padding:12px 16px;margin:12px 0}.vconf-l{display:block;font:800 12px Nunito,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#c4301b;margin-bottom:4px}.vconf-t{display:block;font:800 1.35rem Nunito,sans-serif;color:#2d2e5f;line-height:1.25}.vconf-s{display:block;font:700 .95rem Nunito,sans-serif;color:#4a4b63;margin-top:4px}.logcomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.btn.vcomp{width:100%;font-size:1.1rem;padding:14px 18px}.vbus{display:grid;gap:8px;margin-top:6px}.vbus-r{display:flex;gap:12px;align-items:baseline}.vbus-t{font:800 1.2rem Nunito,sans-serif;color:#2d2e5f;min-width:62px;flex:none}#logcal .confok{color:#0c6b5a;font-weight:800}#logcal .conffalta{margin:0;padding-left:16px;color:#9a3d12;font-weight:700;font-size:12px}#logcal .conffalta li{margin:0 0 2px}';
     document.head.appendChild(s);
   }
 
@@ -1794,6 +1855,7 @@
     fld: fld,
     sync: sync,
     hidratar: hidratar,
+    rascunhoEmbarques: rascunhoEmbarques,
     preparar: preparar,
     prepararOcorrencia: prepararOcorrencia,
     salvarAcomp: salvarAcomp,
