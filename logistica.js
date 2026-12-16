@@ -239,7 +239,7 @@
     return '<div class=medw data-estbox><label class=chk style="border-bottom:0"><input type=checkbox name=estendida' + (v === true || v === 'on' ? ' checked' : '') + '> <b>Permanência estendida no Sesc</b></label><p class=mut style="margin-top:0">O grupo fica para outras atividades depois da mediação; a saída do Sesc para a volta é definida depois, sem bloquear o dia para outros grupos.</p>' + det + (supervision() ? '<p class=mut data-visita-acomp hidden></p>' : '') + '</div>';
   }
   function sugerirFimProprio(f) {
-    if (!f || !f.elements || !f.elements.fim || !f.elements.hora) return;
+    if (!f || !f.elements || !f.elements.fim || !f.elements.hora || f.elements.categoriaEvento?.value === 'equipe') return;
     var on = f.elements.transporte && f.elements.transporte.value === 'Ônibus do Sesc';
     if (on) return;
     if (f.elements.fim.dataset.user === '1') return;

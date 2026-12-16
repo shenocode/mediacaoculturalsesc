@@ -19,7 +19,7 @@ assert.equal(status({categoriaEvento:'equipe'}),'Agendado');
 assert.equal(status({categoriaEvento:'equipe',status:'Realizado'}),'Realizado');
 assert.equal((h.match(/d\.status=agStatusInicial\(d\)/g)||[]).length,2,'os dois caminhos manuais');
 assert.match(h,/body=\{\.\.\.d,data:dt,status:agStatusInicial\(d\)/,'data adicional começa em Solicitado');
-const editar=h.split('\n').find(l=>l.includes("const f=e.target.closest('#bkf');if(!f)return;e.preventDefault();if(!canArea"));
+const editar=h.split('\n').find(l=>l.includes("const f=e.target.closest('#bkf');if(!f)return;e.preventDefault();if(!podeEditarItemAg"));
 assert(editar);assert.doesNotMatch(editar,/agStatusInicial/,'edição não redefine status');
 assert.match(ts,/status: "Solicitado",\s*origem: "instituicao"/);
 console.log('PASS: status inicial nos fluxos público e manuais; faixa inclusiva; legado, transporte próprio e evento interno preservados.');

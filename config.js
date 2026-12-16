@@ -12,5 +12,5 @@ window.PAINEL_CONFIG = {
   // sem bloqueio do cálculo do ônibus. Para voltar ao bloqueio, troque por false.
   AGENDAMENTO_HORARIO_LIVRE: true,
   // Ligue só depois da RPC de calendário e do patch isolado de disponibilidade.
-  EVENTOS_EQUIPE_ATIVOS: false
+  EVENTOS_EQUIPE_ATIVOS: true
 };
