@@ -18,7 +18,7 @@ for(const status of ['Solicitado','Confirmado','Cancelado','Realizado']) assert.
 for(const change of [{embSesc:''},{logisticaPendente:true},{extensaoPendente:true},{embarques:[{hora:'12:10'}]}]) assert.throws(()=>pdf([{...v,...change}]),/Confira endereço/);
 assert.throws(()=>pdf([]),/Selecione/);
 assert.match(idx,/const podeOficio=!!isEd&&canArea\('agendamentos'\)&&stF==='Agendado'/);
-assert.match(idx,/isEd&&i.status==='Agendado'\?` <button type=button class="btn g" data-oficio-id/);
+assert.match(idx,/isEd&&i.status==='Agendado'&&!eventoEquipe\(i\)\?` <button type=button class="btn g" data-oficio-id/);
 assert.match(idx,/if\(!isEd\|\|!canArea\('agendamentos'\)\|\|!window.OficioDownload\)return/);
 assert.ok(idx.includes("querySelectorAll('[data-oficio-item]:checked')"));
 assert.doesNotMatch(js,/fetch\(|XMLHttpRequest|mailto:/);
@@ -34,7 +34,7 @@ console.log('PASS: ofício individual e em lote, Agendado salvo, Supervisão e i
 const draw = idx.match(/^function drawAg.*$/m)[0];
 const list = {innerHTML:''}, search = {value:''}, filter = {value:'Agendado'};
 const scope = {list, row:v, GESTOR_AG:false, isEd:true, canArea:()=>true,
-  $:s=>({'#agq':search,'#agqst':filter}[s]), agLinha:()=>'', esc:String,
+  $:s=>({'#agq':search,'#agqst':filter}[s]), agLinha:()=>'', esc:String, eventoEquipe:i=>i?.categoriaEvento==='equipe', podeEditarItemAg:()=>true,
   CFG:{agendamentos:{st:['Solicitado','Agendado','Realizado','Cancelado']}}};
 runInNewContext(draw+'\ndrawAg(list,[row]);',scope);
 assert.match(list.innerHTML,/<label class=oficio-check><input type=checkbox data-oficio-todos><span>Selecionar todos os resultados<\/span><\/label>/);

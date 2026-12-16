@@ -5,7 +5,7 @@ O seletor começa desligado em produção. Faça a preparação primeiro, com re
 Ordem de publicação:
 
 1. Confirmar que não há novas reservas em conflito com os intervalos aprovados. Guardar uma cópia privada dos registros a converter, sem publicá-los no repositório.
-2. Instalar o filtro de agenda anônima (SQL15) antes de categorizar qualquer evento. Aplicar somente o delta de disponibilidade à função servida; confirmar a versão publicada e fazer leitura de disponibilidade sem criar reservas reais.
+2. Antes de categorizar qualquer evento, instalar o filtro de agenda anônima (SQL15) e a política de perfis (SQL22), que mantém o acesso de Equipe, Supervisão e Agendamentos e exclui contas pendentes. Em produção, ambos já foram aplicados em 16/12/2026; não reexecutar sem conferir o estado do banco. Aplicar somente o delta de disponibilidade à função servida; confirmar a versão publicada e fazer leitura de disponibilidade sem criar reservas reais.
 3. Corrigir e categorizar os eventos existentes em uma transação que valide os registros e interrompa em caso de novos conflitos. Conferir que os eventos aparecem com login, somem da agenda anônima e que somente os marcados para bloquear fecham horários.
 4. Só então abrir um PR separado para ligar a flag e atualizar a versão de cache de `config.js`. O seletor aparece depois do merge desse segundo PR. Se algum teste falhar, manter o seletor desligado. Se for preciso reverter após converter dados, restaurar os registros antes de retirar o filtro da agenda anônima ou a regra de disponibilidade.
 
@@ -27,6 +27,6 @@ O curso de 08/01 fica em observação, sem horário fixo e sem bloquear a agenda
 
 Ao publicar, confirmar que o RPC legado `solicitar_visita` continua sem permissão para a rota pública: ele não valida a disponibilidade. Não reabilitá-lo como contingência. A função pública deve continuar recusando reservas quando a leitura da configuração ou da agenda falhar. Para os testes, use somente consultas de leitura em produção e dados fictícios para testar envio ou alteração.
 
-No seletor “Evento interno”, a supervisão escolhe Sim ou Não para bloquear horários de grupos. O evento continua na escala das pessoas marcadas independentemente dessa escolha. Eventos internos não vão para a agenda anônima, não contam como visitas realizadas e não reservam ônibus. As inscrições de oficinas são separadas e não fazem parte desta publicação.
+No seletor “Evento interno”, Equipe e Supervisão escolhem Sim ou Não para bloquear horários de grupos. O evento continua na escala das pessoas marcadas independentemente dessa escolha. Na interface do perfil Agendamentos, a ficha de evento é de consulta; as ações de visita de grupo permanecem como antes. O PR só muda a interface e documenta a política de produção; não aplica uma nova política ao banco. Eventos internos não vão para a agenda anônima, não contam como visitas realizadas e não reservam ônibus. As inscrições de oficinas são separadas e não fazem parte desta publicação.
 
 Para gerar a versão isolada para revisão, `node supabase/ops/patch-eventos-equipe.mjs /caminho/do/index.ts-publicado > /tmp/index-eventos.ts`. O script confere as âncoras e não aplica nada em produção. Não use esse arquivo se a versão publicada mudar após a conferência.
