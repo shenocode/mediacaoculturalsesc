@@ -13,9 +13,9 @@ const trecho = s.slice(s.indexOf('f:[', start), s.indexOf(',r:i=>', start));
 const TIPOS = new Set(['text','agdata','slot','number','select','textarea','ends','busbox','estbox','drv','meds','posmed','sec']);
 const ordem = [...trecho.matchAll(/\['([^']*)','([^']*)','([^']*)'/g)].map(m => [m[1], m[2], m[3]]).filter(x => TIPOS.has(x[2]));
 const secs = ordem.filter(x => x[2] === 'sec').map(x => x[1]);
-assert.deepEqual(secs, ['O grupo', 'A visita', 'Responsável pelo agendamento', 'Transporte', 'Equipe do Sesc e pós-visita'], 'categorias na ordem');
+assert.deepEqual(secs, ['O grupo', 'Transporte', 'A visita', 'Responsável pelo agendamento', 'Equipe do Sesc e pós-visita'], 'categorias na ordem');
 const nomes = ordem.filter(x => x[2] !== 'sec').map(x => x[0]);
-const esperados = ['escola','tipo','serie','alunos','pcd','data','hora','interesse','obs','resp','cargo','contato','contatoTipo','email','telEscola','transporte','enderecos','busbox','estendida','motorista','motoristaContato','med','pos'];
+const esperados = ['escola','tipo','serie','alunos','pcd','transporte','enderecos','data','hora','interesse','obs','resp','cargo','contato','contatoTipo','email','telEscola','busbox','estendida','motorista','motoristaContato','med','pos'];
 assert.deepEqual(nomes, esperados, 'todos os campos, na nova ordem, sem duplicar nem perder');
 assert.equal(new Set(nomes).size, nomes.length, 'sem campo duplicado');
 
