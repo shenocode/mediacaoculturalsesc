@@ -989,10 +989,65 @@
     if (!faltas.length) return '<span class=confok>OK</span>';
     return '<ul class=conffalta><li>' + faltas.map(esc).join('</li><li>') + '</li></ul>';
   }
-  function gerarPdfItinerario() {
-    var visitas = visitasMes().filter(ehOnibus);
-    if (!visitas.length) return avisar('N\u00e3o h\u00e1 visitas com \u00f4nibus do Sesc neste m\u00eas.');
-    var nome = mesCal.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  function dataItinerarioValida(iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso.slice(0, 4) === '0000') return false;
+    var data = new Date(iso + 'T12:00:00Z');
+    return !isNaN(+data) && data.toISOString().slice(0, 10) === iso;
+  }
+  function visitasItinerario(inicio, fim) {
+    return (API.visitas ? API.visitas() : []).filter(function (v) {
+      return dataItinerarioValida(v.data || '') && v.data >= inicio && v.data <= fim && v.status !== 'Cancelado' && ehOnibus(v);
+    }).sort(function (a, b) {
+      return a.data.localeCompare(b.data) || String(a.hora || '').localeCompare(String(b.hora || ''));
+    });
+  }
+  function abrirPeriodoItinerario(botao) {
+    if (document.getElementById('periodo-itinerario')) return;
+    var box = document.createElement('dialog');
+    box.id = 'periodo-itinerario';
+    box.setAttribute('aria-labelledby', 'periodo-itinerario-titulo');
+    box.setAttribute('aria-describedby', 'periodo-itinerario-ajuda');
+    box.innerHTML = '<form novalidate><h3 id=periodo-itinerario-titulo>Período do itinerário do ônibus</h3><p class=d id=periodo-itinerario-ajuda>Escolha a primeira e a última data a incluir no PDF. Para um único dia, repita a data.</p><div class=it-periodo-campos><label>Data inicial<input name=inicio type=date lang=pt-BR required autofocus aria-errormessage=periodo-itinerario-erro></label><label>Data final<input name=fim type=date lang=pt-BR required aria-errormessage=periodo-itinerario-erro></label></div><p class="mut it-periodo-resumo" aria-live=polite></p><p class=it-periodo-erro id=periodo-itinerario-erro role=status></p><div class=it-periodo-acoes><button class="btn g" type=button data-it-cancelar>Cancelar</button><button type=submit class=btn>Gerar PDF</button></div></form>';
+    var f = box.querySelector('form'), msg = box.querySelector('[role=status]');
+    var inicioEl = f.elements.inicio, fimEl = f.elements.fim;
+    var resumo = box.querySelector('.it-periodo-resumo');
+    function limpar() {
+      msg.textContent = '';
+      [inicioEl, fimEl].forEach(function (el) { el.removeAttribute('aria-invalid'); });
+      var inicio = inicioEl.value, fim = fimEl.value;
+      resumo.textContent = dataItinerarioValida(inicio) && dataItinerarioValida(fim) && inicio <= fim ? 'Período: ' + periodoItinerarioTexto(inicio, fim) : '';
+    }
+    function erro(texto, campo) { msg.textContent = texto; if (campo) { campo.setAttribute('aria-invalid', 'true'); campo.focus(); } }
+    f.addEventListener('input', limpar);
+    box.querySelector('[data-it-cancelar]').addEventListener('click', function () { box.close(); });
+    box.addEventListener('close', function () {
+      box.remove();
+      var foco = botao.isConnected ? botao : document.querySelector('[data-logact=cal-pdf]');
+      if (foco) foco.focus({ preventScroll: true });
+    });
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      limpar();
+      var inicio = inicioEl.value, fim = fimEl.value;
+      if (!dataItinerarioValida(inicio)) return erro('Informe a data inicial.', inicioEl);
+      if (!dataItinerarioValida(fim)) return erro('Informe a data final.', fimEl);
+      if (inicio > fim) return erro('A data final não pode ser anterior à inicial.', fimEl);
+      if (!document.getElementById('logcal')) { box.close(); return; }
+      var estado = API.agendaEstado ? API.agendaEstado() : 'pronta';
+      if (estado !== 'pronta') return erro(estado === 'carregando' ? 'Aguarde a agenda carregar e tente novamente.' : 'Não foi possível carregar a agenda completa. Feche esta janela e use Tentar novamente no calendário.');
+      var visitas = visitasItinerario(inicio, fim);
+      if (!visitas.length) return erro('Não há visitas com ônibus do Sesc nesse período.');
+      if (gerarPdfItinerario(visitas, inicio, fim)) box.close();
+      else erro('O navegador bloqueou a janela do PDF. Libere pop-ups e tente novamente.');
+    });
+    document.body.appendChild(box);
+    box.showModal();
+  }
+  function periodoItinerarioTexto(inicio, fim) {
+    return inicio === fim ? fdBr(inicio) : fdBr(inicio) + ' a ' + fdBr(fim);
+  }
+  function gerarPdfItinerario(visitas, inicio, fim) {
+    var nome = periodoItinerarioTexto(inicio, fim);
     var rows = '';
     visitas.forEach(function (v) {
       var embs = (Array.isArray(v.embarques) ? v.embarques : []).map(function (x) { return esc((x && x.hora ? x.hora + ' \u2014 ' : '') + (x && x.endereco || '')); }).filter(function (x) { return x.trim(); }).join('<br>');
@@ -1030,11 +1085,12 @@
       + '<p class=foot>Gerado em ' + esc(hoje) + ' pelo painel de agendamentos.</p>'
       + '</body></html>';
     var w = window.open('', '_blank');
-    if (!w) return avisar('O navegador bloqueou a janela do PDF. Libere pop-ups para este site.');
+    if (!w) return false;
     w.document.write(doc);
     w.document.close();
     w.focus();
     setTimeout(function () { w.print(); }, 300);
+    return true;
   }
   function calendarioHtml() {
     var y = mesCal.getFullYear(), m = mesCal.getMonth();
@@ -1069,7 +1125,7 @@
     var corpo = visaoDetalhe
       ? (visitas.length || carga === 'pronta' ? gradeHtml(visitas) : '')
       : '<div class=cw><div class=cg>' + ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map(function (x) { return '<div class=ch0>' + x + '</div>'; }).join('') + cells + '</div></div>';
-    return '<section class="card" id=logcal><h3>Calendário das solicitações</h3><p class=d>Clique num dia para abrir o agendamento já com essa data. Clique numa visita para abrir a ficha dela. A cor mostra o status: âmbar tracejado é pedido em análise (já reserva o horário), verde é agendado, cinza é realizado e vermelho é cancelado. A etiqueta em destaque marca visita com ônibus do Sesc. A visão detalhada lista os dados do mês, no formato da planilha de ônibus.</p><div class=calbar><button type=button class="btn mn" data-logact=cal-mes data-dir=-1 aria-label="Mês anterior" title="Mês anterior">←</button><b>' + esc(nome) + '</b><button type=button class="btn mn" data-logact=cal-mes data-dir=1 aria-label="Próximo mês" title="Próximo mês">→</button><button type=button class="btn g" data-logact=cal-visao>' + (visaoDetalhe ? 'Voltar ao calendário' : 'Visão detalhada') + '</button>' + (visaoDetalhe ? '<button type=button class="btn g" data-logact=cal-onibus>' + (soOnibus ? 'Ver todas as visitas' : 'Ver itinerário do ônibus') + '</button><button type=button class="btn g" data-logact=cal-pdf>Gerar PDF do itinerário</button>' : '') + '<a class="btn g" href="' + esc(location.origin + '/grupos') + '" target=_blank rel=noopener>Ver formulário de agendamento</a><span class=sharewrap><button type=button class="btn g" data-logact=compartilhar aria-expanded=false>Compartilhar link do formulário</button><span class=sharemenu hidden><button type=button class="btn g" data-logact=copiar>Copiar link</button><a class="btn g" data-sharewa target=_blank rel=noopener href="https://wa.me/?text=' + encodeURIComponent('Agende a visita do seu grupo na exposição Letras & Filetes (Sesc Piracicaba): ' + location.origin + '/grupos') + '">Compartilhar pelo WhatsApp</a></span></span></div>' + resumo + corpo + '</section>';
+    return '<section class="card" id=logcal><h3>Calendário das solicitações</h3><p class=d>Clique num dia para abrir o agendamento já com essa data. Clique numa visita para abrir a ficha dela. A cor mostra o status: âmbar tracejado é pedido em análise (já reserva o horário), verde é agendado, cinza é realizado e vermelho é cancelado. A etiqueta em destaque marca visita com ônibus do Sesc. A visão detalhada lista os dados do mês, no formato da planilha de ônibus.</p><div class=calbar><button type=button class="btn mn" data-logact=cal-mes data-dir=-1 aria-label="Mês anterior" title="Mês anterior">←</button><b>' + esc(nome) + '</b><button type=button class="btn mn" data-logact=cal-mes data-dir=1 aria-label="Próximo mês" title="Próximo mês">→</button><button type=button class="btn g" data-logact=cal-visao>' + (visaoDetalhe ? 'Voltar ao calendário' : 'Visão detalhada') + '</button>' + (visaoDetalhe ? '<button type=button class="btn g" data-logact=cal-onibus>' + (soOnibus ? 'Ver todas as visitas' : 'Ver itinerário do ônibus') + '</button><button type=button class="btn g" data-logact=cal-pdf aria-haspopup=dialog>Gerar PDF do itinerário</button>' : '') + '<a class="btn g" href="' + esc(location.origin + '/grupos') + '" target=_blank rel=noopener>Ver formulário de agendamento</a><span class=sharewrap><button type=button class="btn g" data-logact=compartilhar aria-expanded=false>Compartilhar link do formulário</button><span class=sharemenu hidden><button type=button class="btn g" data-logact=copiar>Copiar link</button><a class="btn g" data-sharewa target=_blank rel=noopener href="https://wa.me/?text=' + encodeURIComponent('Agende a visita do seu grupo na exposição Letras & Filetes (Sesc Piracicaba): ' + location.origin + '/grupos') + '">Compartilhar pelo WhatsApp</a></span></span></div>' + resumo + corpo + '</section>';
   }
   function pintarCal() {
     var box = document.getElementById('logcal');
@@ -1844,7 +1900,7 @@
       pintarCal();
       return;
     }
-    if (act === 'cal-pdf') { e.preventDefault(); gerarPdfItinerario(); return; }
+    if (act === 'cal-pdf') { e.preventDefault(); abrirPeriodoItinerario(b); return; }
     if (act === 'privacidade') { e.preventDefault(); abrirPrivacidade(); return; }
     if (act === 'fechar-privacidade') {
       e.preventDefault();

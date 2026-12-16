@@ -459,6 +459,13 @@ main{padding:10px}
 .ag-status-inicial{grid-column:1/-1;margin:0;padding:8px 11px;border:1px solid #e9cd8c;border-radius:8px;background:#fff3d2;color:#583e08;font-size:13px}
 [data-lotacao-msg]:not(:empty){display:block;color:#9b2619;font-size:13px;font-weight:800;margin-top:4px}
 input[data-lotacao-invalida]{border-color:#b3261e!important;outline:2px solid #b3261e!important;outline-offset:1px!important}
+#periodo-itinerario{box-sizing:border-box;width:min(480px,calc(100% - 24px));max-height:calc(100% - 24px);padding:18px;border:2px solid var(--navy);border-radius:14px;background:#fff;color:var(--navy);box-shadow:0 8px 28px #221e4340}
+#periodo-itinerario::backdrop{background:#201c3a92}#periodo-itinerario form{display:block;margin:0;padding:0;background:transparent;border:0}
+#periodo-itinerario .it-periodo-campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#periodo-itinerario .it-periodo-campos input{width:100%;min-width:0}
+#periodo-itinerario .it-periodo-resumo{margin:8px 0 0}#periodo-itinerario .it-periodo-resumo:empty{display:none}
+#periodo-itinerario .it-periodo-erro{color:#9b2619;font-size:13px;font-weight:800;margin:8px 0 0}#periodo-itinerario .it-periodo-erro:empty{display:none}
+#periodo-itinerario input[aria-invalid=true]{border-color:#b3261e}#periodo-itinerario .it-periodo-acoes{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}#periodo-itinerario .btn{margin:0;min-height:42px}
+@media(max-width:420px){#periodo-itinerario .it-periodo-campos{grid-template-columns:1fr}}
 #vcontato-erro:not(:empty){display:block;color:#9b2619;font-weight:700;margin-top:4px}
 #vpub [name=contato][aria-invalid=true]{border-color:#a32a20}
 /* Compact dropdowns sit above the page, outside the scrolling nav row. */
@@ -474,7 +481,7 @@ input[data-lotacao-invalida]{border-color:#b3261e!important;outline:2px solid #b
 </style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js?v=5"></script>
 <script src="supabase-shim.js?v=agenda-8"></script>
-<script src="logistica.js?v=32"></script>
+<script src="logistica.js?v=33"></script>
 <script src="oficio-download.js?v=3"></script>
 <script src="inscricao.js?v=9"></script>
 <style>@media(max-width:700px){.calbar.relbar{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}.calbar.relbar label{min-width:0;flex:none}.calbar.relbar input[type=date]{width:100%;font-size:16px;padding:8px 6px}.calbar.relbar .btn{width:100%;min-height:44px;margin:0;white-space:nowrap}.calbar.relbar #ratual{grid-column:1/-1}}</style>
