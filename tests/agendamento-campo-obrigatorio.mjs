@@ -13,5 +13,5 @@ assert.equal(erro(f,'data','Informe a data.'),'Informe a data.');
 assert.equal(attrs.get('aria-invalid'),'true');assert.equal(attrs.get('aria-describedby'),`ajuda ${avisos[0].id}`);assert.ok(input.foco&&input.visivel);assert.equal(avisos[0].textContent,'Informe a data.');
 listeners.input({target:input});assert.equal(attrs.has('aria-invalid'),false);assert.equal(attrs.get('aria-describedby'),'ajuda');assert.equal(avisos[0].removido,true);
 assert.match(index,/if\(c!=='agendamentos'&&\(req=='file'\?!files.length:!d\[req\]\)\)/);
-assert.match(index,/if\(c=='agendamentos'\)\{agLimpaCampo\(f\)[^\n]*?if\(!d\.escola\)return toast\(agCampo\(f,'escola'/);
+assert.match(index,/if\(c=='agendamentos'\)\{[^\n]*?agLimpaCampo\(f\)[^\n]*?if\(!d\.escola\)return toast\(agCampo\(f,'escola'/);
 console.log('PASS: aviso junto do campo, foco, semântica de erro e limpeza; o cabeçalho não é campo obrigatório.');
