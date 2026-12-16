@@ -541,6 +541,28 @@
     var r = await ok(sb.rpc('aviso_interno_visita_consulta'));
     return r.data || {};
   };
+  window.painelSalvarConfigAgendamentos = async function (patch, esperado) {
+    await ready;
+    if (!ME || !['supervisao','agendamentos'].includes(ME.role)) {
+      var e = new Error('Sem permissão para editar a configuração de agendamentos.'); e.code = 'not_granted'; throw e;
+    }
+    var r, codigo;
+    try {
+      r = await ok2(async function () {
+        var resposta = await sb.rpc('salvar_config_agendamentos', {p_patch: patch, p_esperado: esperado});
+        codigo = resposta.error?.code;
+        return resposta;
+      });
+    } catch (err) {
+      if (['40001','PGRST202'].includes(codigo)) err.code = codigo;
+      throw err;
+    }
+    if (r.data && subs.config && subs.config.size) {
+      cache('config').set('logistica', Object.assign({}, cache('config').get('logistica'), r.data));
+      emit('config');
+    }
+    return r.data;
+  };
   window.painelContatoAcomp = async function (id) {
     await ready;
     return (await ok(sb.rpc('contato_acomp_agendamento', { p_id: id }))).data;

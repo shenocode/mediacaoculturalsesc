@@ -1234,26 +1234,28 @@
   }
   function painelCard() {
     var c = cfgAtual();
-    queueMicrotask(carregarAviso);
-    return '<h2 class=logsec>Gestão dos agendamentos</h2>' + calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: cada visita precisa caber inteira sem cruzar outra reserva, do início ao fim real dela (pode encostar: uma termina 14:30, a outra começa 14:30). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Com Repetir semanalmente e uma data em Até, a mesma grade vale para toda semana nesse dia da semana, da data escolhida até o fim. Uma visita já reservada não muda sozinha: use Mover para recalcular o embarque e a volta dela.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><label class=chk><input type=checkbox name=repSem> Repetir semanalmente</label><label>Até<input name=repAte type=date></label><p class=mut data-rephint hidden></p><button class=btn data-repsave>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia data-repclear>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
+    if (supervision()) queueMicrotask(carregarAviso);
+    return '<h2 class=logsec>Gestão dos agendamentos</h2>' + calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: cada visita precisa caber inteira sem cruzar outra reserva, do início ao fim real dela (pode encostar: uma termina 14:30, a outra começa 14:30). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Com Repetir semanalmente e uma data em Até, a mesma grade vale para toda semana nesse dia da semana, da data escolhida até o fim. Uma visita já reservada não muda sozinha. Confira a ficha para ajustar o horário ou a logística.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><label class=chk><input type=checkbox name=repSem> Repetir semanalmente</label><label>Até<input name=repAte type=date></label><p class=mut data-rephint hidden></p><button class=btn data-repsave>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia data-repclear>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
   }
-  function cfgBody(extra) {
-    var c = cfgAtual();
-    var body = {
-      enderecoSesc: c.enderecoSesc,
-      horarios: c.horarios.slice(),
-      durPadrao: c.durPadrao,
-      durMin: c.durMin,
-      margem: c.margem,
-      lotacao: c.lotacao,
-      grades: Object.assign({}, c.grades)
-    };
-    return Object.assign(body, extra || {});
+  function baseConfig(f) {
+    return f._baseConfig || (API.cfg ? API.cfg() : {}) || {};
   }
-  async function gravarCfg(body) {
-    if (!API.db) return avisar('Abra o painel de novo para salvar.');
-    await API.db().collection('config').doc('logistica').set(body);
+  function esperaConfig(patch, base) {
+    return Object.fromEntries(Object.keys(patch).map(function (k) {
+      return [k, k === 'grades' ? Object.fromEntries(Object.keys(patch.grades).map(function (d) { return [d, base.grades?.[d] ?? null]; })) : base[k] ?? null];
+    }));
+  }
+  async function gravarCfg(patch, base) {
+    if (!podeAcomp()) { var e = new Error('Sem permissão para editar a configuração.'); e.code = 'not_granted'; throw e; }
+    if (!cfgAtual().salvo || !window.painelSalvarConfigAgendamentos) throw new Error('Configuração não carregada.');
+    var r = await window.painelSalvarConfigAgendamentos(patch, esperaConfig(patch, base));
     if (API.draw) API.draw();
+    return r;
+  }
+  function erroSalvarCfg(err, mensagem) {
+    if (err?.code === '40001') return avisar('Outra pessoa mudou esta configuração. Recarregue para conferir antes de salvar.');
+    if (err?.code === 'PGRST202') return avisar('A edição das configurações ainda não foi ativada.');
+    return avisar(mensagem);
   }
   function visitasDia(dia) {
     return (API.visitas ? API.visitas() : []).filter(function (v) { return v.data === dia && v.status !== 'Cancelado'; })
@@ -1265,18 +1267,20 @@
     if (!box || !f) return;
     var c = cfgAtual();
     var horas = (dia && c.grades[dia] && c.grades[dia].length) ? c.grades[dia] : (dia ? c.horarios : []);
-    if (f.elements.horarios && document.activeElement !== f.elements.horarios) f.elements.horarios.value = horas.join('\n');
+    if (f.elements.horarios && !f._baseConfig && document.activeElement !== f.elements.horarios) f.elements.horarios.value = horas.join('\n');
     if (!dia) { box.innerHTML = ''; return; }
     var lista = visitasDia(dia);
     if (!lista.length) { box.innerHTML = '<p class=mut>Nenhuma visita neste dia.</p>'; return; }
     var op = horas.slice();
     box.innerHTML = lista.map(function (v) {
+      if (!supervision()) return '<div class=it><div><b>' + esc(v.escola || 'Grupo') + '</b> <span class=tag>' + esc(v.status || '') + '</span><div class=mut>' + esc(v.hora || '') + '</div></div><button type=button class="btn g" data-bk="' + esc(v.id) + '">Abrir ficha</button></div>';
       var opts = op.indexOf(v.hora) < 0 ? [v.hora].concat(op) : op.slice();
       var lid = 'mv-' + String(v.id || '').replace(/[^a-zA-Z0-9_-]/g, '') + '-' + Math.random().toString(36).slice(2, 6);
       return '<div class=it><div><b>' + esc(v.escola || 'Grupo') + '</b> <span class=tag>' + esc(v.status || '') + '</span><div class=mut>' + esc(v.transporte || '') + (v.logisticaManual ? ' · horário ajustado à mão' : '') + '</div></div><label>Início da mediação<input type=time step=60 data-movsel="' + esc(v.id) + '" value="' + esc(v.hora || '') + '" list="' + lid + '"><datalist id="' + lid + '">' + opts.map(function (h) { return '<option value="' + esc(h) + '">'; }).join('') + '</datalist></label><button type=button class="btn g" data-logact=mover data-id="' + esc(v.id) + '">Mover</button></div>';
     }).join('');
   }
   async function mover(id) {
+    if (!supervision()) return; // Agendamentos ajusta pela ficha, com as validações já existentes.
     var sel = document.querySelector('[data-movsel="' + CSS.escape(id) + '"]');
     var hora = sel ? String(sel.value || '').trim() : '';
     var v = (API.visitas ? API.visitas() : []).find(function (x) { return x.id === id; });
@@ -1691,7 +1695,7 @@
       f.elements.hora.dispatchEvent(new Event('input', { bubbles: true }));
       f.elements.hora.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    if (f.id === 'logdia' && e.target.name === 'data') { desenhaDia(e.target.value); atualizarRepHint(f); return; }
+    if (f.id === 'logdia' && e.target.name === 'data') { delete f._baseConfig; desenhaDia(e.target.value); atualizarRepHint(f); return; }
     if (f.id === 'logdia' && (e.target.name === 'repSem' || e.target.name === 'repAte')) { atualizarRepHint(f); return; }
     if (f.id === 'vpub' && (e.target.name === 'data' || e.target.name === 'transporte')) {
       var bl = bloqueioDiaPublico(f.elements.data ? f.elements.data.value : '', f.elements.transporte ? f.elements.transporte.value : '');
@@ -1738,6 +1742,7 @@
       if (f.id !== 'vpub') zapEscola(f);
       else if (e.target.hasAttribute('aria-invalid')) validarContatoPublico(f);
     }
+    if (f.id === 'logcfg' || f.id === 'logdia') f._baseConfig ||= structuredClone(baseConfig(f));
     if (f.id === 'logcfg' || f.id === 'logmail') f.dataset.user = '1';
     if (e.target.name === 'fim' && !e.target.readOnly) e.target.dataset.user = '1';
     if (e.target.name === 'hora' && e.target.dataset && e.target.dataset.slot != null) {
@@ -1764,17 +1769,17 @@
       e.preventDefault(); e.stopPropagation();
       var horarios = parseHoras(f.horarios.value);
       if (!horarios.length) return avisar('Informe ao menos um horário, no formato 09:00.');
-      var body = cfgBody({
+      var body = {
         enderecoSesc: f.enderecoSesc.value.trim(),
         horarios: horarios,
         durPadrao: num(f.durPadrao.value, 60, 20, 240),
         durMin: num(f.durMin.value, 40, 15, 240),
         margem: num(f.margem.value, 10, 0, 60),
         lotacao: num(f.lotacao.value, 40, 1, 80)
-      });
+      };
       if (body.durMin > body.durPadrao) return avisar('A duração mínima não pode passar da duração padrão.');
-      try { await gravarCfg(body); avisar('Lista de horários salva'); }
-      catch (err) { avisar('Não foi possível salvar a lista.'); }
+      try { await gravarCfg(body, baseConfig(f)); delete f._baseConfig; delete f.dataset.user; avisar('Lista de horários salva'); }
+      catch (err) { erroSalvarCfg(err, 'Não foi possível salvar a lista.'); }
       return;
     }
     if (f.id === 'logdia') {
@@ -1783,8 +1788,8 @@
       var hs = parseHoras(f.elements.horarios.value);
       if (!dia) return avisar('Escolha a data.');
       if (!hs.length) return avisar('Informe ao menos um horário neste dia.');
-      var atual = cfgBody();
-      var datas = [dia];
+      var atual = {grades:{}};
+      var base = baseConfig(f), datas = [dia];
       if (f.elements.repSem && f.elements.repSem.checked) {
         var ate = f.elements.repAte.value;
         if (!ate) return avisar('Escolha até quando repetir.');
@@ -1804,12 +1809,13 @@
         foraTotal += visitasDia(d).filter(function (v) { return OCUPA[v.status] && hs.indexOf(v.hora) < 0; }).length;
       });
       try {
-        await gravarCfg(atual);
+        await gravarCfg(atual, base);
+        delete f._baseConfig;
         var msg = datas.length > 1 ? 'Grade salva em ' + datas.length + ' datas (toda ' + diaSemana(dia) + ', até ' + fdBr(f.elements.repAte.value) + ')' : 'Grade deste dia salva';
         if (foraTotal) msg += '. ' + foraTotal + ' visita(s) já reservada(s) ficaram fora da grade, até você mover o horário.';
         avisar(msg);
         desenhaDia(dia);
-      } catch (err) { avisar('Não foi possível salvar a grade do dia.'); }
+      } catch (err) { erroSalvarCfg(err, 'Não foi possível salvar a grade do dia.'); }
       return;
     }
     if (f.id === 'logkey') {
@@ -1911,7 +1917,7 @@
       var diaF = document.getElementById('logdia');
       var dia = diaF && diaF.elements.data.value;
       if (!dia) return avisar('Escolha a data.');
-      var body = cfgBody();
+      var body = {grades:{}}, base = baseConfig(diaF);
       var datas = [dia];
       if (diaF.elements.repSem && diaF.elements.repSem.checked) {
         var ate = diaF.elements.repAte.value;
@@ -1923,8 +1929,8 @@
       var c0 = cfgAtual();
       var jaTem = datas.filter(function (d) { return c0.grades[d]; });
       var seguir = function () {
-        datas.forEach(function (d) { delete body.grades[d]; });
-        gravarCfg(body).then(function () { avisar(datas.length > 1 ? datas.length + ' datas dessa semana voltaram a usar a lista geral' : 'Este dia voltou a usar a lista geral'); desenhaDia(dia); }, function () { avisar('Não foi possível atualizar o dia.'); });
+        datas.forEach(function (d) { body.grades[d] = null; });
+        gravarCfg(body, base).then(function () { delete diaF._baseConfig; avisar(datas.length > 1 ? datas.length + ' datas dessa semana voltaram a usar a lista geral' : 'Este dia voltou a usar a lista geral'); desenhaDia(dia); }, function (err) { erroSalvarCfg(err, 'Não foi possível atualizar o dia.'); });
       };
       if (datas.length > 1 && jaTem.length && API.ask) {
         Promise.resolve(API.ask('Limpar a série remove a grade específica salva em ' + jaTem.length + ' de ' + datas.length + ' datas (' + jaTem.map(function (d) { return fdBr(d); }).join(', ') + '); todas voltam a usar a lista geral. Continuar?')).then(function (okL) { if (okL) seguir(); });

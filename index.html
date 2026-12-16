@@ -480,8 +480,8 @@ input[data-lotacao-invalida]{border-color:#b3261e!important;outline:2px solid #b
 @media(max-width:700px){#nav .navopts>:is(button,a){min-height:42px}}
 </style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js?v=6"></script>
-<script src="supabase-shim.js?v=agenda-8"></script>
-<script src="logistica.js?v=35"></script>
+<script src="supabase-shim.js?v=agenda-9"></script>
+<script src="logistica.js?v=36"></script>
 <script src="oficio-download.js?v=3"></script>
 <script src="inscricao.js?v=9"></script>
 <style>@media(max-width:700px){.calbar.relbar{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}.calbar.relbar label{min-width:0;flex:none}.calbar.relbar input[type=date]{width:100%;font-size:16px;padding:8px 6px}.calbar.relbar .btn{width:100%;min-height:44px;margin:0;white-space:nowrap}.calbar.relbar #ratual{grid-column:1/-1}}</style>
@@ -668,7 +668,7 @@ const lupa=`<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><
 return `<section class="card agtopo" id=agtopo>${manual}<div class=agfind><label for=agq>Localizar agendamento</label><div class=agqrow><div class=agqfield><input id=agq type=search placeholder="Nome, palavra ou data" autocomplete=off><button type=button class=agqclear id=agqclear aria-label="Limpar a pesquisa" title="Limpar a pesquisa">×</button></div><button type=button class="btn aglup" id=agqlup aria-label="Buscar agendamento" title="Buscar">${lupa}</button><select id=agqst aria-label="Filtrar por status" title="Filtrar por status"><option value="">Todos os status</option>${CFG.agendamentos.st.map(s=>`<option>${s}</option>`).join('')}</select></div><p class=mut id=agqm></p></div><div id="l-agendamentos"></div></section>`}
 function panel(c){const g=CFG[c];const can=!g.ed||canArea(c);
 const imp='';
-if(c=='agendamentos')return agTopo(g)+(window.LOG?(isEd?LOG.painelCard():GESTOR_AG?LOG.calendarioHtml():''):'')+imp+(isEd&&window.LOG&&LOG.areaDev?LOG.areaDev():'');
+if(c=='agendamentos')return agTopo(g)+(window.LOG?((isEd||GESTOR_AG)?LOG.painelCard():''):'')+imp+(isEd&&window.LOG&&LOG.areaDev?LOG.areaDev():'');
 return `<section class="card"><h3>${g.t}</h3><p class=d>${g.d}</p>${can?(c=='obras'?'<details><summary>➕ Cadastrar nova obra</summary>':'')+`<details class=nf ${MOB()&&c!='conteudo'?'':'open'}><summary>➕ Adicionar novo</summary><form data-c="${c}">${g.f.map(fld).join('')}<button class=btn>Adicionar</button></form></details>`+(c=='obras'?'</details>':''):(MEMBER?'<p class=d>🔒 Somente a supervisão adiciona itens aqui.</p>':'<p class=d>🔒 <button type=button class="btn g" data-login=1>Entrar</button> para alterar.</p>')}<div id="l-${c}"></div></section>`}
 function fillEsc(){const sel=document.querySelector('form[data-c=escalames] [name=pessoa]');if(!sel)return;const cur=sel.value;sel.innerHTML='<option value="">Selecione…</option>'+(S.equipe||[]).map(m=>`<option value="${esc(m.nome)}">${esc(m.nick||m.nome)}</option>`).join('');if(cur)sel.value=cur}
 function escFields(f){if(!f||f.dataset.c!='escalames')return;const tipo=f.elements.tipo&&f.elements.tipo.value,aus=tipo=='Ausência / folga',sun=tipo=='Domingo (revezamento)',turno=f.querySelector('[data-escf=turno]'),obs=f.querySelector('[data-escf=obs]');if(turno)turno.hidden=!!aus;if(obs)obs.hidden=!!sun;if(aus&&f.elements.turno){f.elements.turno.value='';delete f.elements.turno.dataset.auto}}
