@@ -386,6 +386,15 @@ body.sogal nav,body.sogal #authbtn{display:none!important}body.sogal [data-hhome
 @media(max-width:560px){#pe-page .pe-dupla,#pe-page .pe-offer .pe-dupla{grid-template-columns:minmax(0,1fr)}#pe-page .pe-top h2{font-size:1.7rem}#pe-page .pe-row{grid-template-columns:repeat(2,minmax(0,1fr))}#pe-page .pe-row .jc.pe .jn{font-size:20px}}
 </style><style>
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* O compartilhamento abre junto ao botão, sem ocupar a largura do calendário. */
+#logcal .calbar .sharewrap{position:relative;display:inline-flex;align-items:center;max-width:100%}
+#logcal .calbar .sharewrap>[data-logact=compartilhar]::after{content:"▾";margin-inline-start:7px;font-size:.8em}
+#logcal .calbar .sharewrap>.sharemenu{position:absolute;z-index:15;inset-block-start:calc(100% + 5px);inset-inline-end:0;width:max-content;max-width:calc(100vw - 40px);gap:2px;padding:4px;margin:0;border:1px solid #d9c99c;border-radius:9px;background:#fff;box-shadow:0 4px 12px #221e4333}
+#logcal .calbar .sharewrap>.sharemenu[hidden]{display:none}
+#logcal .calbar .sharemenu .btn{display:flex;justify-content:flex-start;min-height:36px;width:100%;margin:0;padding:6px 10px;border:0;border-radius:6px;background:#fff;color:#2d2e5f;font-family:inherit;font-size:13px;line-height:1.3;text-align:start;white-space:normal;box-shadow:none}
+#logcal .calbar .sharemenu .btn:hover,#logcal .calbar .sharemenu .btn:focus-visible{background:#fdf1d0;color:#2d2e5f}
+#logcal .calbar .sharemenu .btn:focus-visible{outline:2px solid #2d2e5f;outline-offset:-2px}
+@media(max-width:600px){#logcal .calbar .sharewrap>.sharemenu{inset-inline-start:0;inset-inline-end:auto}#logcal .calbar .sharemenu .btn{min-height:42px}}
 @media(max-width:700px){
 .hm{display:flex;flex-direction:column;gap:12px}
 .hm>.hgrid{display:contents}
