@@ -10,6 +10,8 @@ const f={isConnected:true,querySelector:()=>box};
 const box={hidden:false};
 const carregar=runInNewContext(code.slice(a,b)+'\natualizarDisponManual',{
   formularioManual:()=>true,
+  erroLotacaoVisita:f=>f.lotacaoInvalida?'Informe de 30 a 44 pessoas.':'',
+  fichaAnterior:()=>null,
   pedidoManual:f=>({data:'2027-01-12',endereco:f.endereco}),
   mostrarSugestoesManual:(_f,p,r)=>exibicoes.push([p.endereco,r]),
   setTimeout:callback=>{fila.set(++timer,callback);return timer},clearTimeout:id=>fila.delete(id),
@@ -26,4 +28,5 @@ respostas[1].resolve(listaB);await req2;
 respostas[0].resolve({manualV1:true,horarios:[{hora:'09:00',estado:'livre'}]});await req1;
 assert.equal(f._manualConsulta,listaB); assert.deepEqual(exibicoes.at(-1),['Rua B',listaB]);
 carregar(f);assert.equal(respostas.length,2);assert.equal(fila.size,0);
+f.endereco='Rua C';f.lotacaoInvalida=true;carregar(f);assert.equal(fila.size,0,'lotação bloqueia consulta');
 console.log('PASS: uma consulta por conjunto de dados; mudança consulta de novo; resposta atrasada não sobrescreve o resultado.');

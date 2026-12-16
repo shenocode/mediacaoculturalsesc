@@ -200,6 +200,7 @@
     }
   }
   function fld(k, l, t, v) {
+    if (t === 'lotacaoVisita') return campoLotacao(l, v, false);
     if (t === 'contatoVisita') return campoContatoVisita(l, v, false);
     if (t === 'slot') return slotHtml(v);
     if (t === 'ends') return endsHtml(v);
@@ -319,6 +320,7 @@
       return;
     }
     var p = pedidoManual(f);
+    var lotacao = erroLotacaoVisita(f, fichaAnterior(f));
     var chave = JSON.stringify(p);
     if (f._manualChave === chave) {
       if (f._manualConsulta) mostrarSugestoesManual(f, p, f._manualConsulta);
@@ -328,8 +330,9 @@
     var pedido = f._manualSeq = (f._manualSeq || 0) + 1;
     f._manualChave = chave;
     f._manualConsulta = null;
+    if (lotacao) p.erro = lotacao;
     mostrarSugestoesManual(f, p, null);
-    if (!p.data) return;
+    if (!p.data || lotacao) return;
     f._manualTimer = setTimeout(async function () {
       try {
         var r = await window.painelLogistica(p);
@@ -374,6 +377,7 @@
   }
   function sync(f) {
     if (!f || !f.elements) return;
+    syncLotacaoVisita(f);
     var sel = f.elements.hora;
     if (sel && sel.dataset && sel.dataset.slot != null) {
       var dia = f.elements.data ? f.elements.data.value : '';
@@ -613,6 +617,7 @@
   }
   async function preview(f) {
     if (!f.elements || !f.elements.transporte || f.elements.transporte.value !== 'Ônibus do Sesc') return;
+    if (erroLotacaoVisita(f, fichaAnterior(f))) return;
     var dia = f.elements.data && f.elements.data.value;
     var hora = f.elements.hora && f.elements.hora.value;
     var enderecos = endsDe(f);
@@ -663,7 +668,9 @@
     d.extensaoPendente = false;
     d.extensaoMotivo = '';
     d.extensaoMax = '';
-    var anterior = f.dataset.vid && API.visitas ? (API.visitas() || []).find(function (x) { return x.id === f.dataset.vid; }) : null;
+    var anterior = fichaAnterior(f);
+    var lotacao = erroLotacaoVisita(f, anterior);
+    if (lotacao) return falta('alunos', lotacao);
     if (f.querySelector('[data-endlist]')) {
       var detalhados = bus ? rascunhoEmbarques(f).filter(function (v) { return !!v.endereco; }) : [];
       if (detalhados.some(function (v) { return v.bairro || v.cep; }) || (anterior && Array.isArray(anterior.enderecosDetalhados))) d.enderecosDetalhados = detalhados;
@@ -819,8 +826,9 @@
   // Cada ocorrência precisa caber no seu próprio dia. Não copie horários de ônibus de outra data.
   async function prepararOcorrencia(d, f) {
     if (!formularioManual(f) || d.categoriaEvento === 'equipe' || !OCUPA[d.status || 'Agendado'] || !d.hora) return true;
-    d.novaOcorrencia = true;
     var bus = d.transporte === 'Ônibus do Sesc';
+    if (bus && !lotacaoPublicaOk(d.alunos)) return false;
+    d.novaOcorrencia = true;
     var r = await conferirManual(d, f, !bus || !!d.logisticaManual);
     delete d.novaOcorrencia;
     if (!r) return true; // Função anterior à publicação deste recurso.
@@ -1202,7 +1210,7 @@
   }
 
   function publico() {
-    return '<section class="card vpub"><h2 class=vph>Pedir uma visita</h2><div class="vintro"><h3>Solicitação de Agendamento | Mediação Cultural na Exposição do Sesc Piracicaba</h3><p>Olá! Ficamos felizes com o interesse do seu grupo em participar da Mediação Cultural na exposição Letras &amp; Filetes: Memória Afetiva e Latinidades, no Sesc Piracicaba.</p><p>Para que possamos organizar e preparar a visita da melhor maneira, pedimos que preencha o formulário com atenção e informe todos os dados solicitados.</p><p><strong>Atenção:</strong> o envio do formulário corresponde a uma pré-reserva da data e do horário escolhidos. O agendamento só será confirmado após o contato da nossa equipe, por e-mail. Se necessário, entraremos em contato para esclarecer dúvidas e alinhar os detalhes da visita.</p><h4>Algumas informações importantes antes de preencher:</h4><ul><li><strong>Transporte:</strong> neste momento, o ônibus do Sesc está disponível exclusivamente para grupos de Piracicaba. Grupos de outras cidades podem consultar a possibilidade do nosso transporte pelo e-mail <a href="mailto:agendamentoexposicao.piracicaba@sescsp.org.br">agendamentoexposicao.piracicaba@sescsp.org.br</a>.</li><li><strong>Quantidade de participantes:</strong> para utilizar o ônibus do Sesc, o grupo deverá ter no mínimo 30 e no máximo 44 pessoas.</li><li><strong>Observações:</strong> caso exista alguma particularidade sobre o grupo ou interesse em participar de outras atividades no dia da visita, utilize o campo "Observações" ao final do formulário.</li><li><strong>Alimentação no transporte:</strong> caso utilize o ônibus do Sesc, pedimos que não sejam consumidos alimentos no interior do veículo.</li><li><strong>Hidratação:</strong> recomendamos que cada participante traga sua própria garrafa de água, que poderá ser reabastecida nos bebedouros do Sesc durante a visita.</li></ul></div><form id=vpub novalidate><label>Escola ou grupo *<input name=escola required autocomplete=organization></label><label>Transporte *<select name=transporte><option>Transporte próprio</option><option value="Ônibus do Sesc">Ônibus do Sesc (só grupos de Piracicaba)</option></select></label><p class=vbusaviso data-tr hidden><b>Atenção:</b> para usar o ônibus do Sesc, garanta que o seu grupo tenha no mínimo 30 e no máximo 44 pessoas.</p><div class=medw data-tr data-ends hidden><label>Endereço de embarque (rua ou estrada e número, km ou s/n) *<input name=end required placeholder="Ex.: Estrada Exemplo, km 5" autocomplete=street-address></label><label>Bairro *<input name=bairro required placeholder="Bairro"></label><label>CEP *<input name=cep required inputmode=numeric autocomplete=postal-code placeholder="13400-000"></label><p class=mut>O ônibus do Sesc busca grupos somente em Piracicaba. A conta soma uma margem em cada trecho, para imprevisto.</p>' + mapHtml() + '</div><div class=medw data-tr hidden data-logres><b class=mlb>Horários do ônibus</b><div class=mut data-logmsg>Ao pedir o ônibus, informe o endereço. O embarque na origem e no destino aparecem aqui.</div></div><div class=vpcal data-vpcal><input name=data type=hidden><p class=mlb id=vpcal-label>Data *</p><div class=vpcal-nav><button type=button class="btn g" data-logact=vpcal-prev aria-label="Mês anterior">&#8592;</button><b data-vpcal-month aria-live=polite></b><button type=button class="btn g" data-logact=vpcal-next aria-label="Próximo mês">&#8594;</button></div><div class=vpcal-days data-vpcal-days role=group aria-labelledby=vpcal-label></div><p class=mut data-vpcal-sel aria-live=polite>Nenhuma data selecionada.</p></div><p class=mut>Com ônibus do Sesc, não há visita às segundas, sábados, domingos, feriados e no Carnaval. Com transporte próprio, não há visita às segundas.</p><label>Horário da visita no Sesc *<select name=hora required><option value="">Escolha a data primeiro</option></select></label><p class=mut data-onibushint hidden>Mostrando só os horários que o ônibus consegue cumprir neste dia, já com o trajeto do endereço informado.</p><label>Nº de pessoas *<input name=alunos type=number min=1 max=500 required></label><label>Tipo de instituição *<select name=tipo>' + TIPOS.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') + '</select></label><label>Faixa etária / ano ou série *<input name=serie required></label><label>Responsável pelo agendamento *<input name=resp required autocomplete=name></label><label>Cargo do responsável pelo agendamento *<input name=cargo required autocomplete=organization-title></label><div class=medw data-zapwrap><b class=mlb>Telefone para combinarmos os detalhes da visita *</b>' + campoContatoVisita('WhatsApp ou telefone com DDD', '', true) + '<label>Este número é…<select name=contatoTipo><option>WhatsApp</option><option>Fixo (sem WhatsApp)</option></select></label><p class=mut>Se o número tiver WhatsApp, é por ele que a supervisão conversa com você sobre os detalhes e possíveis ajustes da visita.</p></div><label>E-mail do responsável pelo agendamento *<input name=email type=email autocomplete=email required></label><label>Telefone da escola *<input name=telEscola type=tel inputmode=tel required autocomplete=off></label><div class=medw><b class=mlb>Quem acompanhará o grupo no dia da visita *</b><label>Nome de quem acompanhará o grupo<input name=acompNome required autocomplete=off></label><label>Telefone de quem acompanhará o grupo<input name=acompFone type=tel inputmode=tel required autocomplete=off></label><p class=mut>O contato de quem acompanha o grupo fica restrito à supervisão.</p></div><label>Há algum interesse pedagógico específico para esta visita? *<textarea name=interesse rows=2 required></textarea></label><label>Pessoas com deficiência (quantas e qual) *<input name=pcd required></label><label>Observações da visita<textarea name=obs rows=3 placeholder="Acessibilidade, interesses, temas"></textarea></label><div class=vfoot><label class="chk vaviso"><input type=checkbox name=ciencia> <span>Declaro estar ciente de que o preenchimento desse formulário <b>NÃO GARANTE O AGENDAMENTO DA VISITA</b>, esta será confirmada após o contato do SESC Piracicaba via e-mails ou telefone.</span></label><label class=chk><input type=checkbox name=lgpd> Li a política de privacidade e autorizo o uso desses dados para analisar e agendar a visita.</label><button type=button class="btn g" data-logact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Enviar solicitação</button></div></form></section>';
+    return '<section class="card vpub"><h2 class=vph>Pedir uma visita</h2><div class="vintro"><h3>Solicitação de Agendamento | Mediação Cultural na Exposição do Sesc Piracicaba</h3><p>Olá! Ficamos felizes com o interesse do seu grupo em participar da Mediação Cultural na exposição Letras &amp; Filetes: Memória Afetiva e Latinidades, no Sesc Piracicaba.</p><p>Para que possamos organizar e preparar a visita da melhor maneira, pedimos que preencha o formulário com atenção e informe todos os dados solicitados.</p><p><strong>Atenção:</strong> o envio do formulário corresponde a uma pré-reserva da data e do horário escolhidos. O agendamento só será confirmado após o contato da nossa equipe, por e-mail. Se necessário, entraremos em contato para esclarecer dúvidas e alinhar os detalhes da visita.</p><h4>Algumas informações importantes antes de preencher:</h4><ul><li><strong>Transporte:</strong> neste momento, o ônibus do Sesc está disponível exclusivamente para grupos de Piracicaba. Grupos de outras cidades podem consultar a possibilidade do nosso transporte pelo e-mail <a href="mailto:agendamentoexposicao.piracicaba@sescsp.org.br">agendamentoexposicao.piracicaba@sescsp.org.br</a>.</li><li><strong>Quantidade de participantes:</strong> para utilizar o ônibus do Sesc, o grupo deverá ter no mínimo 30 e no máximo 44 pessoas.</li><li><strong>Observações:</strong> caso exista alguma particularidade sobre o grupo ou interesse em participar de outras atividades no dia da visita, utilize o campo "Observações" ao final do formulário.</li><li><strong>Alimentação no transporte:</strong> caso utilize o ônibus do Sesc, pedimos que não sejam consumidos alimentos no interior do veículo.</li><li><strong>Hidratação:</strong> recomendamos que cada participante traga sua própria garrafa de água, que poderá ser reabastecida nos bebedouros do Sesc durante a visita.</li></ul></div><form id=vpub novalidate><label>Escola ou grupo *<input name=escola required autocomplete=organization></label><label>Transporte *<select name=transporte><option>Transporte próprio</option><option value="Ônibus do Sesc">Ônibus do Sesc (só grupos de Piracicaba)</option></select></label><p class=vbusaviso data-tr hidden><b>Atenção:</b> para usar o ônibus do Sesc, garanta que o seu grupo tenha no mínimo 30 e no máximo 44 pessoas.</p><div class=medw data-tr data-ends hidden><label>Endereço de embarque (rua ou estrada e número, km ou s/n) *<input name=end required placeholder="Ex.: Estrada Exemplo, km 5" autocomplete=street-address></label><label>Bairro *<input name=bairro required placeholder="Bairro"></label><label>CEP *<input name=cep required inputmode=numeric autocomplete=postal-code placeholder="13400-000"></label><p class=mut>O ônibus do Sesc busca grupos somente em Piracicaba. A conta soma uma margem em cada trecho, para imprevisto.</p>' + mapHtml() + '</div><div class=medw data-tr hidden data-logres><b class=mlb>Horários do ônibus</b><div class=mut data-logmsg>Ao pedir o ônibus, informe o endereço. O embarque na origem e no destino aparecem aqui.</div></div><div class=vpcal data-vpcal><input name=data type=hidden><p class=mlb id=vpcal-label>Data *</p><div class=vpcal-nav><button type=button class="btn g" data-logact=vpcal-prev aria-label="Mês anterior">&#8592;</button><b data-vpcal-month aria-live=polite></b><button type=button class="btn g" data-logact=vpcal-next aria-label="Próximo mês">&#8594;</button></div><div class=vpcal-days data-vpcal-days role=group aria-labelledby=vpcal-label></div><p class=mut data-vpcal-sel aria-live=polite>Nenhuma data selecionada.</p></div><p class=mut>Com ônibus do Sesc, não há visita às segundas, sábados, domingos, feriados e no Carnaval. Com transporte próprio, não há visita às segundas.</p><label>Horário da visita no Sesc *<select name=hora required><option value="">Escolha a data primeiro</option></select></label><p class=mut data-onibushint hidden>Mostrando só os horários que o ônibus consegue cumprir neste dia, já com o trajeto do endereço informado.</p>' + campoLotacao('Nº de pessoas *', '', true) + '<label>Tipo de instituição *<select name=tipo>' + TIPOS.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') + '</select></label><label>Faixa etária / ano ou série *<input name=serie required></label><label>Responsável pelo agendamento *<input name=resp required autocomplete=name></label><label>Cargo do responsável pelo agendamento *<input name=cargo required autocomplete=organization-title></label><div class=medw data-zapwrap><b class=mlb>Telefone para combinarmos os detalhes da visita *</b>' + campoContatoVisita('WhatsApp ou telefone com DDD', '', true) + '<label>Este número é…<select name=contatoTipo><option>WhatsApp</option><option>Fixo (sem WhatsApp)</option></select></label><p class=mut>Se o número tiver WhatsApp, é por ele que a supervisão conversa com você sobre os detalhes e possíveis ajustes da visita.</p></div><label>E-mail do responsável pelo agendamento *<input name=email type=email autocomplete=email required></label><label>Telefone da escola *<input name=telEscola type=tel inputmode=tel required autocomplete=off></label><div class=medw><b class=mlb>Quem acompanhará o grupo no dia da visita *</b><label>Nome de quem acompanhará o grupo<input name=acompNome required autocomplete=off></label><label>Telefone de quem acompanhará o grupo<input name=acompFone type=tel inputmode=tel required autocomplete=off></label><p class=mut>O contato de quem acompanha o grupo fica restrito à supervisão.</p></div><label>Há algum interesse pedagógico específico para esta visita? *<textarea name=interesse rows=2 required></textarea></label><label>Pessoas com deficiência (quantas e qual) *<input name=pcd required></label><label>Observações da visita<textarea name=obs rows=3 placeholder="Acessibilidade, interesses, temas"></textarea></label><div class=vfoot><label class="chk vaviso"><input type=checkbox name=ciencia> <span>Declaro estar ciente de que o preenchimento desse formulário <b>NÃO GARANTE O AGENDAMENTO DA VISITA</b>, esta será confirmada após o contato do SESC Piracicaba via e-mails ou telefone.</span></label><label class=chk><input type=checkbox name=lgpd> Li a política de privacidade e autorizo o uso desses dados para analisar e agendar a visita.</label><button type=button class="btn g" data-logact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>Enviar solicitação</button></div></form></section>';
   }
 
   function bootPublico() {
@@ -1216,6 +1224,7 @@
   function preencherSelPublico(f, horas, msgVazio) {
     var sel = f.elements.hora;
     var atual = sel.value;
+    if (erroLotacaoVisita(f, null)) { horas = []; msgVazio = AVISO_LOTACAO; }
     if (!horas.length) {
       sel.innerHTML = '<option value="">' + esc(msgVazio) + '</option>';
       return;
@@ -1271,17 +1280,12 @@
     var on = f.elements.transporte && f.elements.transporte.value === 'Ônibus do Sesc';
     var ends = endsDe(f);
     var dia = f.elements.data ? f.elements.data.value : '';
-    if (!on || !ends.length || !dia || !window.painelLogistica) {
+    if (erroLotacaoVisita(f, null) || !on || !ends.length || !dia || !window.painelLogistica) {
       preencherSelPublico(f, livres, 'Não há horário disponível neste dia');
       if (hint) hint.hidden = true;
       return;
     }
     var quantidade = f.elements.alunos ? f.elements.alunos.value : '';
-    if (quantidade && !lotacaoPublicaOk(quantidade)) {
-      preencherSelPublico(f, [], 'Para usar o ônibus do Sesc, informe de 30 a 44 pessoas');
-      if (hint) hint.hidden = true;
-      return;
-    }
     var chave = dia + '|' + ends.join('|') + '|' + (f.elements.alunos ? f.elements.alunos.value : '') + '|' + (f.elements.estendida && f.elements.estendida.checked ? 'E' : '') + '|' + (f.elements.voltaLimite ? f.elements.voltaLimite.value : '');
     if (f._fok === chave && f._fov) {
       preencherSelPublico(f, f._fov, 'Sem horário de ônibus viável neste dia; tente outra data ou transporte próprio');
@@ -1361,9 +1365,36 @@
     }).join('');
   }
 
+  var AVISO_LOTACAO = 'Para usar o ônibus do Sesc, informe de 30 a 44 pessoas.';
   function lotacaoPublicaOk(valor) {
     var s = String(valor == null ? '' : valor).trim();
     return /^\d+$/.test(s) && Number(s) >= 30 && Number(s) <= 44;
+  }
+  var seqCampoLotacao = 0;
+  function campoLotacao(rotulo, valor, publico) {
+    var id = 'lotacao-visita-' + (++seqCampoLotacao);
+    return '<label>' + esc(rotulo) + '<input name=alunos type=number inputmode=numeric aria-describedby="' + id + '" value="' + esc(valor == null ? '' : valor) + '"' + (publico ? ' min=1 max=500 required' : '') + '><span data-lotacao-msg id="' + id + '" role=status></span></label>';
+  }
+  function erroLotacaoVisita(f, anterior) {
+    var el = f.elements;
+    if (!el.alunos || el.transporte?.value !== 'Ônibus do Sesc' || el.categoriaEvento?.value === 'equipe') return '';
+    if (anterior && anterior.transporte === el.transporte.value && String(anterior.alunos ?? '').trim() === el.alunos.value.trim()) return '';
+    return lotacaoPublicaOk(el.alunos.value) ? '' : AVISO_LOTACAO;
+  }
+  function fichaAnterior(f) {
+    return f.dataset.vid && API.visitas ? (API.visitas() || []).find(function (x) { return x.id === f.dataset.vid; }) : null;
+  }
+  function syncLotacaoVisita(f) {
+    var msg = f.querySelector('[data-lotacao-msg]');
+    if (!msg) return '';
+    var campo = f.elements.alunos, hora = f.elements.hora, erro = erroLotacaoVisita(f, fichaAnterior(f));
+    campo.toggleAttribute('data-lotacao-invalida', !!erro);
+    if (erro) campo.setAttribute('aria-invalid', 'true');
+    else if (!campo.hasAttribute('data-ag-invalido')) campo.removeAttribute('aria-invalid');
+    if (msg.textContent !== erro) msg.textContent = erro;
+    if (hora && erro && !hora.disabled) { hora.dataset.lotacaoBloqueia = '1'; hora.disabled = true; }
+    else if (hora && !erro && hora.dataset.lotacaoBloqueia) { hora.disabled = false; delete hora.dataset.lotacaoBloqueia; }
+    return erro;
   }
 
   function coletarPublico(f) {
@@ -1478,13 +1509,17 @@
   }
   async function enviarPublico(f) {
     var d = coletarPublico(f);
+    if (d.transporte === 'Ônibus do Sesc' && !lotacaoPublicaOk(d.alunos)) {
+      syncLotacaoVisita(f);
+      f.elements.alunos.focus();
+      return avisar(AVISO_LOTACAO);
+    }
     if (d.escola.length < 2) return avisar('Informe a escola ou o grupo.');
     var blDia = bloqueioDiaPublico(d.data, d.transporte);
     if (blDia) return avisar(blDia + ' Escolha outra data.');
     if (!d.data) return avisar('Informe a data.');
     if (!d.hora) return avisar('Escolha um horário.');
     if (!d.alunos) return avisar('Informe o número de pessoas.');
-    if (d.transporte === 'Ônibus do Sesc' && !lotacaoPublicaOk(d.alunos)) return avisar('Para usar o ônibus do Sesc, informe de 30 a 44 pessoas.');
     if (!d.serie) return avisar('Informe a faixa etária, ano ou série.');
     if (!d.resp) return avisar('Informe o responsável pelo agendamento.');
     if (!d.cargo) return avisar('Informe o cargo do responsável pelo agendamento.');
@@ -1539,6 +1574,7 @@
   function onChange(e) {
     var f = e.target.closest && e.target.closest('form');
     if (!f) return;
+    if (['alunos','transporte','categoriaEvento'].indexOf(e.target.name) >= 0) syncLotacaoVisita(f);
     if (f.id === 'vpub' && e.target.name === 'contato') validarContatoPublico(f);
     if (campoEmbarqueManual(e.target)) { f._mapEndRow = e.target.closest('[data-parada]'); atualizarEnderecoManual(f); }
     if (e.target.matches('[data-manual-hora]') && e.target.value) {
@@ -1584,6 +1620,11 @@
   function onInput(e) {
     var f = e.target.closest && e.target.closest('form');
     if (!f) return;
+    if (e.target.name === 'alunos') {
+      syncLotacaoVisita(f);
+      if (formularioManual(f)) { atualizarDisponManual(f); prever(f); }
+      else if (f.id === 'vpub') filtrarOnibus(f);
+    }
     if (e.target.name === 'contato') {
       if (f.id !== 'vpub') zapEscola(f);
       else if (e.target.hasAttribute('aria-invalid')) validarContatoPublico(f);
