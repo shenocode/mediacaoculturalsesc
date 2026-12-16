@@ -62,6 +62,8 @@
   }
 
   var caches = {};                   // path -> Map(id -> data)
+  var agendaEmVoo = {};               // mudanças confirmadas durante a leitura
+  function caminhoAgenda(p) { return p === "agendamentos" || p === "agendamentos/gestao"; }
   var subs = {};                     // path -> Set(handlers)
   function cache(p) { return caches[p] || (caches[p] = new Map()); }
   function snap(p) {
@@ -69,10 +71,10 @@
     cache(p).forEach(function (data, id) {
       docs.push({ id: id, exists: true, data: function () { return clone(data); } });
     });
-    return { docs: docs, size: docs.length, empty: !docs.length, forEach: function (f) { docs.forEach(f); } };
+    return { docs: docs, size: docs.length, empty: !docs.length, leituraCompleta: !caminhoAgenda(p) || !!lastFetch[p], forEach: function (f) { docs.forEach(f); } };
   }
-  function emit(p) {
-    (subs[p] || new Set()).forEach(function (h) { try { h.ok(snap(p)); } catch (e) { console.error(e); } });
+  function emit(p, leituraConcluida) {
+    (subs[p] || new Set()).forEach(function (h) { try { h.ok({...snap(p),leituraConcluida: !!leituraConcluida}); } catch (e) { console.error(e); } });
   }
 
   // Economia de tráfego (cota do Supabase): evita baixar a mesma coleção várias vezes seguidas.
@@ -81,8 +83,16 @@
   var FRESCO_MS = 60000;
   async function fetchPath(p) {
     if (inflight[p]) return inflight[p];
-    inflight[p] = fetchPathReal(p).then(function (v) { delete inflight[p]; lastFetch[p] = Date.now(); return v; },
-                                        function (e) { delete inflight[p]; throw e; });
+    if (caminhoAgenda(p)) agendaEmVoo[p] = new Map();
+    inflight[p] = fetchPathReal(p).then(function (v) {
+      delete inflight[p]; delete agendaEmVoo[p];
+      if (!caminhoAgenda(p)) lastFetch[p] = Date.now();
+      return v;
+    }, function (e) {
+      delete inflight[p]; delete agendaEmVoo[p];
+      if (caminhoAgenda(p)) (subs[p] || new Set()).forEach(function (h) { try { h.err(e); } catch (err) { console.error(err); } });
+      throw e;
+    });
     return inflight[p];
   }
   async function fetchPathReal(p) {
@@ -98,8 +108,15 @@
     var m = new Map();
     (r.data || []).forEach(function (row) { m.set(row.id, row.data); });
     if (p === 'agendamentos/gestao' && !subs[p]?.size) return;
+    if (caminhoAgenda(p)) {
+      // Uma lista solicitada antes do salvamento não pode apagar a alteração já confirmada.
+      (agendaEmVoo[p] || new Map()).forEach(function (x, id) {
+        if (x.tipo === 'DELETE') m.delete(id); else m.set(id, x.dados);
+      });
+      lastFetch[p] = Date.now();
+    }
     caches[p] = m;
-    emit(p);
+    emit(p, caminhoAgenda(p));
   }
   // Ao reconectar o realtime, só rebusca o que está velho, e só com a aba visível.
   function refetchVelhos() {
@@ -141,6 +158,7 @@
     // the tab is on another screen. This applies Realtime events; it never
     // fetches the catalogue in a tab that hasn't requested it.
     if ((!subs[p] || !subs[p].size) && !(p === 'obras' && caches[p])) return;
+    if (caminhoAgenda(p) && agendaEmVoo[p]) agendaEmVoo[p].set(id, {tipo: type, dados: data});
     if (type === 'DELETE') cache(p).delete(id); else cache(p).set(id, data);
     emit(p);
   }
@@ -152,13 +170,14 @@
         (subs[path] = subs[path] || new Set()).add(h);
         ensureChannel();
         if (caches[path] && Date.now() - (lastFetch[path] || 0) < FRESCO_MS) {
-          try { h.ok(snap(path)); } catch (e) { console.error(e); }   // dados recentes em memória: não baixa de novo
+          try { h.ok({...snap(path),leituraConcluida: caminhoAgenda(path)}); } catch (e) { console.error(e); }   // dados recentes em memória: não baixa de novo
         } else {
-          fetchPath(path).catch(function (e) { h.err(e); });
+          fetchPath(path).catch(function (e) { if (!caminhoAgenda(path)) h.err(e); });
         }
         return function () { subs[path].delete(h); if (path === 'agendamentos/gestao') { delete caches[path]; delete lastFetch[path]; } };
       },
-      doc: function (id) { return docRef(path, id); }
+      doc: function (id) { return docRef(path, id); },
+      recarregar: function () { return fetchPath(path); }
     };
   }
 
@@ -220,27 +239,30 @@
         var body = strip(d);
         if (user) await ok2(function () { return sb.from('user_docs').upsert({ owner: path.slice(USER_PREFIX.length), id: id, data: body, updated_at: new Date().toISOString() }); });
         else await ok2(function () { return sb.from('docs').upsert({ path: path, id: id, data: body, updated_at: new Date().toISOString() }); });
-        if (subs[path] && subs[path].size && !(path === 'agendamentos' && ME?.role === 'agendamentos')) { cache(path).set(id, body); emit(path); }
-        if (path === 'agendamentos' && ME?.role === 'agendamentos') fetchPath('agendamentos/gestao').catch(function () {});
+        // O perfil limitado só recebe a ficha completa na sua assinatura de gestão.
+        var destino = path === 'agendamentos' && ME?.role === 'agendamentos' ? 'agendamentos/gestao' : path;
+        if (caminhoAgenda(destino)) apply(destino, id, 'INSERT', body);
+        else if (subs[path] && subs[path].size) { cache(path).set(id, body); emit(path); }
         if (!user) planilhaTocar(path, null);
       },
       update: async function (d) {
         var s = splitDel(d);
         if (user) await ok2(function () { return sb.rpc('user_doc_update', { p_id: id, p_patch: s.patch, p_del: s.del }); });
         else await ok2(function () { return sb.rpc('doc_update', { p_path: path, p_id: id, p_patch: s.patch, p_del: s.del }); });
-        if (subs[path] && subs[path].size && cache(path).has(id) && !(path === 'agendamentos' && ME?.role === 'agendamentos')) {
-          var cur = Object.assign({}, cache(path).get(id), s.patch);
+        var destino = path === 'agendamentos' && ME?.role === 'agendamentos' ? 'agendamentos/gestao' : path;
+        if (subs[destino]?.size && cache(destino).has(id)) {
+          var cur = Object.assign({}, cache(destino).get(id), s.patch);
           s.del.forEach(function (k) { delete cur[k]; });
-          cache(path).set(id, cur); emit(path);
-        }
-        if (path === 'agendamentos' && ME?.role === 'agendamentos') fetchPath('agendamentos/gestao').catch(function () {});
+          if (caminhoAgenda(destino)) apply(destino, id, 'UPDATE', cur); else { cache(destino).set(id, cur); emit(destino); }
+        } else if (destino !== path && subs[destino]?.size) fetchPath(destino).catch(function () {});
         if (!user) planilhaTocar(path, s.patch);
       },
       delete: async function () {
         if (user) await ok2(function () { return sb.from('user_docs').delete().eq('owner', path.slice(USER_PREFIX.length)).eq('id', id); });
         else await ok2(function () { return sb.from('docs').delete().eq('path', path).eq('id', id); });
-        if (subs[path] && subs[path].size) { cache(path).delete(id); emit(path); }
-        if (path === 'agendamentos' && ME?.role === 'agendamentos') fetchPath('agendamentos/gestao').catch(function () {});
+        var destino = path === 'agendamentos' && ME?.role === 'agendamentos' ? 'agendamentos/gestao' : path;
+        if (caminhoAgenda(destino)) apply(destino, id, 'DELETE');
+        else if (subs[path] && subs[path].size) { cache(path).delete(id); emit(path); }
         if (!user) planilhaTocar(path, null);
       }
     };
