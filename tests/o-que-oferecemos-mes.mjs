@@ -72,15 +72,15 @@ for (const trecho of ['Mari,', 'Atividades "Entre Letras&Filetes"', 'mês de jan
 }
 assert.ok(email.indexOf('Das 10 às 12h') < email.indexOf('COLAGEM COTIDIANA'), 'horários antes dos títulos no fim de semana');
 
-// cartazes: semana x fim de semana
+// cartazes: sequência única do mês, sem separar semana/fim de semana
 const cartazes = norm(ctx.ooCartazesMes(jan));
-assert.deepEqual(cartazes.semana.padroes.map(p => p.rotulo), ['Terças e quintas', 'Quartas e sextas']);
-assert.equal(cartazes.semana.oficinas.length, 4);
-assert.equal(cartazes.fimSemana.calendario.length, 10, 'grade dia a dia do fim de semana');
-assert.equal(cartazes.fimSemana.calendario[0].data, '2027-01-02');
-assert.equal(cartazes.fimSemana.calendario[0].oficina.id, 'colagem');
-assert.equal(cartazes.fimSemana.calendario[1].oficina.id, 'bingo');
-assert.deepEqual(cartazes.fimSemana.horarios, ['10 às 12h', '14 às 16h']);
+assert.equal(cartazes.oficinas.length, 6, 'todas as oficinas do mês na mesma sequência');
+assert.deepEqual(cartazes.oficinas.map(o => o.id),
+  ['colagem', 'bingo', 'barcos', 'kit', 'baloes', 'cartazes'],
+  'ordem pela primeira data do mês, depois título');
+assert.ok(cartazes.nota.includes('revezam os períodos'), 'aviso de revezamento mantido');
+assert.equal(norm(ctx.ooCartazesMes({ oficinas: jan.oficinas.filter(o => o.id === 'kit') })).nota, '',
+  'sem oficina de fim de semana, sem aviso');
 
 // repetição semanal expande até o fim do mês
 const rep = mesesDe([{ id: 'rep', papel: 'aplicar', status: 'Aprovada', titulo: 'Semanal', dias: ['2027-02-02'], repetir: 'Sim — no mesmo dia da semana', hora: '16:00', fim: '18:00' }]);
@@ -192,35 +192,39 @@ const ctxCz = {
   location: { origin: 'https://exemplo.test' }
 };
 vm.runInNewContext(index.slice(ini, fim) + '\n' + index.slice(iniCz, fimCz) +
-  '\nthis.ooCartazSemana=ooCartazSemana;this.ooCartazFim=ooCartazFim;this.ooCartazCSS=ooCartazCSS;', ctxCz);
-const dadosJan = ctx.ooCartazesMes(jan);
-const folhaSemana = ctxCz.ooCartazSemana(jan, dadosJan.semana);
-assert.equal((folhaSemana.match(/class=cz-card>/g) || []).length, 4, 'semana: 4 cards numa folha');
-assert.equal((folhaSemana.match(/<article class=sheet>/g) || []).length, 1, 'semana cabe numa folha A4');
-assert.ok(folhaSemana.includes('Oficinas de terça a sexta'), 'título da folha de semana');
-assert.ok(folhaSemana.includes('cz-foto') && folhaSemana.includes('https://exemplo.test/kit.jpg'), 'foto da capa no card');
-assert.ok(folhaSemana.includes('cz-semfoto'), 'sem capa vira bloco colorido com o nome');
-assert.ok(folhaSemana.indexOf('cz-foto') < folhaSemana.indexOf('Postais com carimbos'), 'descrição abaixo da foto');
-assert.ok(folhaSemana.includes('Terças e quintas') && folhaSemana.includes('5, 7, 12, 14, 19, 21, 26 e 28 de janeiro'), 'dias e datas do mês no card');
-assert.ok(folhaSemana.includes('16 às 18h') && folhaSemana.includes('A partir de 14 anos'), 'horário em destaque e faixa etária');
-assert.ok(!folhaSemana.includes('calendario'), 'sem grade dia a dia');
-const folhaFim = ctxCz.ooCartazFim(jan, dadosJan.fimSemana);
-assert.equal((folhaFim.match(/class=cz-card>/g) || []).length, 2, 'fim de semana: 2 cards lado a lado');
-assert.equal((folhaFim.match(/class=cz-hora /g) || []).length, 4, 'dois períodos em cada card do fim de semana');
-assert.ok(folhaFim.includes('revezando os períodos da manhã e da tarde'), 'aviso de revezamento');
-assert.ok(folhaFim.includes('Sábados e domingos'), 'dias do fim de semana no card');
+  '\nthis.ooCartazMes=ooCartazMes;this.ooCartazCSS=ooCartazCSS;', ctxCz);
+// folha única do mês: título ATIVIDADES DE <MÊS>, semana e fim de semana juntos
+const folhasJan = ctxCz.ooCartazMes(jan, ctx.ooCartazesMes(jan));
+assert.equal((folhasJan.match(/class=cz-card>/g) || []).length, 6, 'os 6 cards do mês na mesma sequência');
+assert.equal((folhasJan.match(/<article class=sheet>/g) || []).length, 2, 'paginação de 4 cards por folha A4');
+assert.ok(folhasJan.includes('ATIVIDADES DE JANEIRO'), 'título ATIVIDADES DE <MÊS>');
+assert.ok(folhasJan.includes('Exposição Letras &amp; Filetes · Grátis · Acessível'), 'subtítulo editável');
+assert.ok(!folhasJan.includes('Oficinas de terça a sexta') && !folhasJan.includes('Atividades nos fins de semana'),
+  'sem títulos de separação semana/fim de semana');
+assert.ok(folhasJan.indexOf('Colagem cotidiana') < folhasJan.indexOf('Kit de cartões postais'),
+  'card de fim de semana e de semana na mesma folha, por ordem de data');
+assert.ok(folhasJan.includes('cz-foto') && folhasJan.includes('https://exemplo.test/kit.jpg'), 'foto da capa no card');
+assert.ok(folhasJan.includes('cz-semfoto'), 'sem capa vira bloco colorido com o nome');
+assert.ok(folhasJan.indexOf('cz-foto') < folhasJan.indexOf('Composições com recortes'), 'descrição abaixo da foto');
+assert.ok(folhasJan.includes('Terças e quintas') && folhasJan.includes('5, 7, 12, 14, 19, 21, 26 e 28 de janeiro'), 'dias e datas do mês no card');
+assert.ok(folhasJan.includes('Sábados e domingos'), 'dias do fim de semana no card');
+assert.ok(folhasJan.includes('16 às 18h') && folhasJan.includes('A partir de 14 anos'), 'horário em destaque e faixa etária');
+assert.ok((folhasJan.match(/class=cz-hora /g) || []).length >= 8, 'dois períodos nos cards de fim de semana');
+assert.ok(folhasJan.includes('cz-nota') && folhasJan.includes('revezam os períodos da manhã e da tarde'), 'aviso de revezamento editável');
+// fevereiro: mesmo título com o mês certo
+const folhasFev = ctxCz.ooCartazMes(fev, ctx.ooCartazesMes(fev));
+assert.ok(folhasFev.includes('ATIVIDADES DE FEVEREIRO'), 'título de fevereiro');
+assert.ok(folhasFev.includes('Confira dias e horários na inscrição.'), 'fim de semana sem revezamento: aviso simples editável');
 // tudo editável na prévia: título, subtítulo, card, dias, datas, horários, nota e rodapé
-for (const folha of [folhaSemana, folhaFim]) {
-  assert.ok((folha.match(/contenteditable="true"/g) || []).length >= 20, 'campos editáveis na prévia');
-  for (const trecho of ['cz-kicker', 'cz-sub', 'cz-dias', 'cz-datas', 'cz-hora', 'cz-qr',
-    'Inscrição gratuita', 'Espaço educativo da exposição · Sesc Piracicaba']) {
-    assert.ok(folha.includes(trecho), 'cartaz contém ' + trecho);
-  }
+assert.ok((folhasJan.match(/contenteditable="true"/g) || []).length >= 40, 'campos editáveis na prévia');
+for (const trecho of ['cz-kicker', 'cz-sub', 'cz-dias', 'cz-datas', 'cz-hora', 'cz-qr',
+  'Inscrição gratuita', 'Espaço educativo da exposição · Sesc Piracicaba']) {
+  assert.ok(folhasJan.includes(trecho), 'cartaz contém ' + trecho);
 }
-assert.ok(folhaFim.includes('cz-nota'), 'aviso de revezamento editável');
-// muitas oficinas degradam para folhas adicionais, sem apertar
-const muitas = { ...dadosJan.semana, oficinas: Array.from({ length: 9 }, (_, k) => ({ ...dadosJan.semana.oficinas[k % 4], id: 'm' + k })) };
-assert.equal((ctxCz.ooCartazSemana(jan, muitas).match(/<article class=sheet>/g) || []).length, 3, '9 oficinas de semana viram 3 folhas de até 4 cards');
+// muitas oficinas degradam para folhas adicionais de 4 cards, sem apertar
+const dadosJan = ctx.ooCartazesMes(jan);
+const muitas = { ...dadosJan, oficinas: Array.from({ length: 9 }, (_, k) => ({ ...dadosJan.oficinas[k % 6], id: 'm' + k })) };
+assert.equal((ctxCz.ooCartazMes(jan, muitas).match(/<article class=sheet>/g) || []).length, 3, '9 oficinas viram 3 folhas de até 4 cards');
 const cssCz = ctxCz.ooCartazCSS();
 assert.ok(cssCz.includes('@page{size:A4 portrait') && cssCz.includes('.bar{display:none}'), 'PDF A4 retrato sem barra de instruções');
 assert.ok(cssCz.includes('grid-template-columns:1fr 1fr'), 'cards em grade de 2 colunas');
