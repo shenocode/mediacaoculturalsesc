@@ -2821,38 +2821,59 @@ function ooBaixar(chave){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([texto],{type:'text/plain;charset=utf-8'}));
   a.download='email-gestao-'+chave+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
-function ooFotoCartaz(of){
-  const src=of.capa?safe(of.capa):'';
-  const img=src&&src!=='#'?`<img src="${esc(src)}" alt="">`:'<div class=semfoto>Foto da oficina</div>';
-  const leg=[of.faixa,of.descricaoBreve].filter(Boolean).join('. ');
-  return `<figure>${img}<figcaption><b contenteditable="true">${esc(of.titulo)}</b>${leg?`<span contenteditable="true">${esc(leg)}</span>`:''}</figcaption></figure>`;
+function ooCartazDatas(of,mes){
+  const nums=of.datas.map(d=>+d.slice(8,10));
+  const lista=nums.length>1?nums.slice(0,-1).join(', ')+' e '+nums[nums.length-1]:String(nums[0]||'');
+  return lista?lista+' de '+mes.nomeCurto.toLowerCase():'';
 }
-function ooCartazTopo(titulo,mes){
-  return `<div class=faixa-topo></div><img class=logo src="letreiro-letras-filetes.png" alt="Letras &amp; Filetes"><h1 contenteditable="true">${esc(titulo)}</h1><p class=sub contenteditable="true">Exposição Letras &amp; Filetes · ${esc(mes.nome)}</p>`;
+function ooCartazDias(of){
+  const wds=[...new Set(of.datas.map(d=>new Date(d+'T12:00').getDay()))];
+  if(of.datas.length===1){const n=OO_DIA[wds[0]];return n.charAt(0).toUpperCase()+n.slice(1)}
+  return ooRotuloPadrao(wds,of.datas);
+}
+// Novo modelo de cartaz (aprovado pela supervisão): um card por oficina —
+// foto da capa, título, descrição breve e faixa etária; embaixo, separado,
+// dias da semana → datas do mês → horário em destaque. Nada de grade dia a dia.
+function ooCartazCard(of,mes,i){
+  const src=of.capa?safe(of.capa):'';
+  const foto=src&&src!=='#'?`<img class=cz-foto src="${esc(src)}" alt="">`
+    :`<div class="cz-foto cz-semfoto cz-p${(i%4)+1}"><span contenteditable="true">${esc(of.titulo)}</span></div>`;
+  const desc=ooResumo({sinopse:of.descricaoBreve||of.sinopse||''},140);
+  const tempos=(of.horarios.length?of.horarios:[{rotulo:'Horário a definir'}])
+    .map(h=>`<span class=cz-hora contenteditable="true">${esc(h.rotulo)}</span>`).join(' ');
+  return `<article class=cz-card>${foto}<div class=cz-corpo><h2 contenteditable="true">${esc(of.titulo)}</h2><p class=cz-desc contenteditable="true">${esc(desc)}</p><div class=cz-meta><span class="cz-pill cz-faixa" contenteditable="true">${esc(of.faixa||'')}</span></div><div class=cz-quando><div class=cz-dias contenteditable="true">${esc(ooCartazDias(of))}</div><div class=cz-datas contenteditable="true">${esc(ooCartazDatas(of,mes))}</div><div class=cz-horas>${tempos}</div></div></div></article>`;
 }
 function ooCartazRodape(){
   const url=location.origin+'/inscricao/';
-  return `<footer><div class=qr contenteditable="true" title="Espaço reservado: cole aqui a imagem do QR code">QR<br>code</div><div><p class=rod-tit contenteditable="true">Inscreva-se: aponte a câmera para o QR code</p><p contenteditable="true">Inscrição gratuita · Sesc Piracicaba, área de exposições</p><p class=url contenteditable="true">${esc(url)}</p></div></footer><div class=faixa-topo fim></div>`;
+  return `<footer class=cz-rodape><div class=cz-qr contenteditable="true" title="Espaço reservado: cole aqui a imagem do QR code">QR<br>inscrição</div><div><p class=cz-rod-tit contenteditable="true">Inscrição gratuita</p><p contenteditable="true">Espaço educativo da exposição · Sesc Piracicaba</p><p class=cz-url contenteditable="true">${esc(url)}</p></div></footer>`;
+}
+function ooCartazFolha(titulo,mes,subtitulo,cards,nota){
+  const linhas=cards.length>2?' cz-linhas2':' cz-linhas1';
+  return `<article class=sheet><div class=cz-topo><span contenteditable="true">Letras &amp; Filetes</span><span contenteditable="true">Sesc Piracicaba</span></div><div class=cz-cab><div class=cz-kicker contenteditable="true">Exposição Letras &amp; Filetes · ${esc(mes.nome)}</div><h1 contenteditable="true">${esc(titulo)}</h1><p class=cz-sub contenteditable="true">${esc(subtitulo)}</p></div><div class="cz-grade${linhas}">${cards.join('')}</div>${nota?`<p class=cz-nota contenteditable="true">${esc(nota)}</p>`:''}${ooCartazRodape()}</article>`;
+}
+// Meses com muitas oficinas: folhas adicionais no mesmo modelo
+// (semana: 4 cards por folha; fim de semana: 2 por folha), sem apertar o layout.
+function ooCartazFolhas(titulo,mes,subtitulo,oficinas,porFolha,nota){
+  const folhas=[];
+  for(let i=0;i<oficinas.length;i+=porFolha)
+    folhas.push(ooCartazFolha(titulo,mes,subtitulo,oficinas.slice(i,i+porFolha).map((of,k)=>ooCartazCard(of,mes,i+k)),nota));
+  return folhas.join('');
 }
 function ooCartazSemana(mes,dados){
-  const blocos=dados.padroes.map(p=>{
-    const datas=p.datas.map(d=>+d.slice(8,10));
-    const lista=datas.length>1?datas.slice(0,-1).join(', ')+' e '+datas[datas.length-1]+'/'+(+p.datas[0].slice(5,7)):datas[0]+'/'+(+p.datas[0].slice(5,7));
-    const linhas=p.oficinas.map((of,i)=>`<div class="linha ${i%2?'branca':'amarela'}"><b class=hora contenteditable="true">${esc(of.horarios.map(h=>h.rotulo).join(' e '))}</b><div><strong contenteditable="true">${esc(of.titulo)}</strong>${of.faixa?`<span contenteditable="true">${esc(of.faixa)}</span>`:''}</div></div>`).join('');
-    return `<section class=bloco><header><h2 contenteditable="true">${esc(p.rotulo.toUpperCase())}</h2><span contenteditable="true">${esc(lista)}</span></header>${linhas}</section>`;
-  }).join('');
-  return `<article class=sheet>${ooCartazTopo('OFICINAS DE TERÇA A SEXTA',mes)}<div class=banda><p contenteditable="true">Com educadores da exposição</p><span contenteditable="true">Grátis · Acessível · Inscrição pelo QR code</span></div>${blocos}<div class=fotos>${dados.oficinas.map(ooFotoCartaz).join('')}</div>${ooCartazRodape()}</article>`;
+  return ooCartazFolhas('Oficinas de terça a sexta',mes,
+    'Escolha a oficina — dias e horários estão em cada card. Grátis · Acessível',
+    dados.oficinas,4,'');
 }
 function ooCartazFim(mes,dados){
-  const dias=['DOM','SEG','TER','QUA','QUI','SEX','SÁB'];
-  const celulas=dados.calendario.map((x,i)=>{
-    const w=new Date(x.data+'T12:00').getDay();
-    return `<div class="dia ${i%2?'branca':'amarela'}"><span><small>${dias[w]}</small><b>${+x.data.slice(8,10)}</b></span><strong contenteditable="true">${esc(x.oficina.titulo)}</strong></div>`;
-  }).join('');
-  return `<article class=sheet>${ooCartazTopo('ATIVIDADES NOS FINS DE SEMANA',mes)}<div class=banda><p contenteditable="true">${esc(dados.horarios.join('  e  '))}</p><span contenteditable="true">Com educadores da exposição · Grátis · Acessível</span></div><div class=calendario>${celulas}</div><div class="fotos grandes">${dados.oficinas.map(ooFotoCartaz).join('')}</div>${ooCartazRodape()}</article>`;
+  const nota=dados.horarios.length>1
+    ?'As oficinas acontecem todos os sábados e domingos, revezando os períodos da manhã e da tarde. Confira o período de cada dia na inscrição.'
+    :'Confira dias e horários na inscrição.';
+  return ooCartazFolhas('Atividades nos fins de semana',mes,
+    'Escolha a oficina — dias e horários estão em cada card. Grátis · Acessível',
+    dados.oficinas,2,nota);
 }
 function ooCartazCSS(){
-  return `@page{size:A4 portrait;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#cfc8b4;color:#23243f;font-family:Nunito,system-ui,sans-serif}.bar{position:sticky;top:0;z-index:2;display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 16px;background:#2d2e5f;color:#fff;font-weight:800}.bar button{background:#ebb819;color:#2d2e5f;border:0;border-radius:999px;padding:10px 16px;font:800 14px Nunito,sans-serif;cursor:pointer}.sheet{container-type:inline-size;width:min(210mm,100vw);aspect-ratio:210/297;margin:14px auto;background:#faf6ec;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 40px rgba(35,36,63,.28)}.faixa-topo{flex:none;height:1.6cqw;background:#c4301b}.faixa-topo.fim{margin-top:auto}.logo{flex:none;width:34cqw;margin:3cqw 0 0 6cqw}h1{flex:none;margin:2.5cqw 5cqw 0;text-align:center;color:#c4301b;font-family:Bevan,Georgia,serif;font-weight:400;font-size:6.2cqw;line-height:1.05;text-shadow:.45cqw .45cqw 0 #2d2e5f}.sub{flex:none;margin:1.2cqw 5cqw 0;text-align:center;color:#2d2e5f;font-weight:800;font-size:2.7cqw}.banda{flex:none;margin:3cqw 6cqw 0;background:#2d2e5f;color:#fff;text-align:center;padding:2.4cqw}.banda p{margin:0;font-size:4.6cqw;font-weight:800}.banda span{color:#ebb819;font-weight:800;font-size:2.5cqw}.bloco{flex:none;margin:3cqw 6cqw 0;border:.55cqw solid #2d2e5f}.bloco header{background:#c4301b;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:3cqw;padding:1.6cqw 2.4cqw}.bloco h2{margin:0;font-size:3.8cqw}.bloco header span{font-weight:800;font-size:2.4cqw;white-space:nowrap}.linha{display:grid;grid-template-columns:30% 1fr;gap:3cqw;align-items:center;padding:1.8cqw 2.4cqw;border-top:.45cqw solid #2d2e5f}.linha.amarela,.dia.amarela{background:#f7c117}.linha.branca,.dia.branca{background:#fff}.linha .hora{color:#c4301b;font-size:3.6cqw}.linha strong{display:block;color:#2d2e5f;font-size:3.2cqw;line-height:1.12}.linha span{display:block;font-size:2.3cqw;margin-top:.4cqw}.calendario{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:1.6cqw;margin:3cqw 6cqw 0}.dia{border:.5cqw solid #2d2e5f;display:flex;align-items:center;gap:2.4cqw;padding:1.2cqw 2cqw;min-height:8.5cqw}.dia span{display:flex;flex-direction:column;line-height:.95}.dia small{font-weight:800;font-size:1.9cqw}.dia b{color:#c4301b;font-size:5cqw}.dia strong{color:#2d2e5f;font-size:2.8cqw;line-height:1.12}.fotos{flex:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(17cqw,1fr));gap:2cqw;margin:3.5cqw 6cqw 0}.fotos.grandes{grid-template-columns:repeat(auto-fit,minmax(34cqw,1fr))}figure{margin:0;min-width:0}figure img,.semfoto{width:100%;aspect-ratio:1;object-fit:cover;display:block;border:.55cqw solid #2d2e5f;background:#2d2e5f}.fotos.grandes img,.fotos.grandes .semfoto{aspect-ratio:16/10}.semfoto{color:#fff;display:grid;place-items:center;font-weight:800;font-size:2.4cqw}figcaption{margin-top:1cqw}figcaption b{display:block;color:#c4301b;font-size:2.5cqw;line-height:1.12}figcaption span{display:block;font-size:2.05cqw;line-height:1.22;margin-top:.35cqw}footer{flex:none;margin:3.5cqw 6cqw 4cqw;background:#c4301b;color:#fff;display:flex;align-items:center;gap:4cqw;padding:2.6cqw 4cqw}.qr{flex:none;width:17cqw;height:17cqw;background:#fff;color:#23243f;border:.6cqw dashed #23243f;display:grid;place-items:center;text-align:center;font-weight:800;font-size:3cqw}footer p{margin:0;font-size:2.3cqw}footer .rod-tit{font-size:3.1cqw;font-weight:800}footer .url{margin-top:.6cqw;font-size:2cqw}[contenteditable]:hover,[contenteditable]:focus{outline:.35cqw dashed #ebb819;outline-offset:.2cqw}@media print{body{background:#fff}.bar{display:none}.sheet{width:210mm;height:297mm;margin:0;box-shadow:none;page-break-after:always}[contenteditable]{outline:none!important}}`;
+  return `@page{size:A4 portrait;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#cfc8b4;color:#1d2440;font-family:Nunito,system-ui,sans-serif}.bar{position:sticky;top:0;z-index:2;display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 16px;background:#2d2e5f;color:#fff;font-weight:800}.bar button{background:#ebb819;color:#2d2e5f;border:0;border-radius:999px;padding:10px 16px;font:800 14px Nunito,sans-serif;cursor:pointer}.sheet{container-type:inline-size;width:min(210mm,100vw);aspect-ratio:210/297;margin:14px auto;background:#f7f0dd;border:.7cqw solid #1d2440;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 40px rgba(29,36,64,.28)}.cz-topo{flex:none;background:#c1272d;color:#fff;padding:1.6cqw 4cqw;display:flex;justify-content:space-between;gap:3cqw;font-size:2.2cqw;font-weight:800;letter-spacing:.14em;text-transform:uppercase}.cz-cab{flex:none;padding:2.4cqw 5cqw 0;text-align:center}.cz-kicker{font-size:2.1cqw;letter-spacing:.22em;text-transform:uppercase;color:#c1272d;font-weight:800}.cz-cab h1{margin:1cqw 0;font-family:Bevan,Georgia,serif;font-weight:400;font-size:5.8cqw;line-height:1.05;color:#c1272d;text-shadow:.45cqw .45cqw 0 #1d2440}.cz-sub{margin:0;font-size:2.4cqw;color:#3a4166;font-weight:700}.cz-grade{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:2.4cqw;margin:2.4cqw 4.5cqw 0}.cz-linhas2{grid-template-rows:1fr 1fr}.cz-linhas1{grid-template-rows:1fr}.cz-card{background:#fff;border:.55cqw solid #1d2440;border-radius:2.6cqw;overflow:hidden;display:flex;flex-direction:column;min-height:0}.cz-foto{flex:none;width:100%;height:11.5cqw;object-fit:cover;display:block}.cz-linhas1 .cz-foto{height:28cqw}.cz-semfoto{display:flex;align-items:flex-end;padding:2cqw;color:#fff;font-family:Bevan,Georgia,serif;font-size:3.4cqw;line-height:1.12}.cz-p1{background:linear-gradient(135deg,#e8a13a,#c1272d)}.cz-p2{background:linear-gradient(135deg,#2e6f8e,#1d2440)}.cz-p3{background:linear-gradient(135deg,#7a9e43,#2e6f8e)}.cz-p4{background:linear-gradient(135deg,#8e2e5c,#c1272d)}.cz-corpo{flex:1;min-height:0;display:flex;flex-direction:column;gap:.9cqw;padding:1.8cqw 2.2cqw 2.2cqw}.cz-corpo h2{margin:0;font-family:Bevan,Georgia,serif;font-weight:400;font-size:3.3cqw;line-height:1.12;color:#1d2440}.cz-desc{flex:1;min-height:0;overflow:hidden;margin:0;font-size:2.3cqw;line-height:1.35;color:#333a5e}.cz-desc:empty::before{content:'Descrição breve da oficina';opacity:.5}.cz-meta{display:flex;gap:1.2cqw;flex-wrap:wrap}.cz-pill{font-size:2cqw;font-weight:800;border-radius:999px;padding:.7cqw 2cqw;background:#e7e2cf;color:#1d2440}.cz-faixa:empty{min-width:16cqw}.cz-faixa:empty::before{content:'faixa etária';opacity:.55}.cz-quando{border-top:.45cqw dashed #d8d0b8;padding-top:1.2cqw}.cz-dias{font-size:2.4cqw;font-weight:800;color:#c1272d;text-transform:uppercase;letter-spacing:.06em}.cz-datas{font-size:2.3cqw;color:#3a4166;margin-top:.5cqw}.cz-horas{margin-top:1.2cqw}.cz-hora{display:inline-block;background:#1d2440;color:#f2c230;font-weight:800;font-size:2.6cqw;border-radius:1.6cqw;padding:.7cqw 2cqw;margin:0 .8cqw .6cqw 0}.cz-nota{flex:none;margin:1.8cqw 6cqw 0;text-align:center;font-size:2.4cqw;color:#3a4166;font-weight:700}.cz-rodape{flex:none;margin:2.4cqw 4.5cqw 3cqw;background:#1d2440;color:#fff;display:flex;align-items:center;gap:3.5cqw;padding:2cqw 4cqw;border-radius:2cqw}.cz-qr{flex:none;width:12.5cqw;height:12.5cqw;background:#fff;color:#1d2440;border:.6cqw dashed #1d2440;border-radius:1.6cqw;display:grid;place-items:center;text-align:center;font-weight:800;font-size:2.6cqw;line-height:1.25}.cz-rodape p{margin:0;font-size:2.5cqw}.cz-rodape .cz-rod-tit{font-size:3.4cqw;font-weight:800}.cz-rodape .cz-url{margin-top:.6cqw;font-size:2.1cqw;opacity:.85}[contenteditable]:hover,[contenteditable]:focus{outline:.35cqw dashed #ebb819;outline-offset:.2cqw}@media print{body{background:#fff}.bar{display:none}.sheet{width:210mm;height:297mm;margin:0;border:0;box-shadow:none;page-break-after:always}[contenteditable]{outline:none!important}.cz-desc:empty::before,.cz-faixa:empty::before{content:''}.cz-faixa:empty{display:none}}`;
 }
 function ooCartazesAbrir(chave){
   const mes=ooMesPorChave(chave);if(!mes||!mes.oficinas.length)return toast('Nenhuma oficina aprovada neste mês');
