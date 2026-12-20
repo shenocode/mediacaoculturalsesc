@@ -371,6 +371,12 @@ body.sogal nav,body.sogal #authbtn{display:none!important}body.sogal [data-hhome
 .oo-modal label{display:block;margin-top:10px;font-weight:800;color:var(--navy)}
 .oo-modal input,.oo-modal textarea{margin-top:4px}
 .oo-modal .calbar{margin-top:12px}
+.oo-capas{margin-top:14px}.oo-capas h4{margin:0 0 4px;color:var(--navy)}.oo-capas .d{margin:0 0 10px}
+.oo-capas-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.oo-capa{border:2px solid #e2dcc8;border-radius:14px;padding:8px;background:#fff;display:flex;flex-direction:column;gap:6px}
+.oo-capa img{width:100%;height:84px;object-fit:cover;border-radius:9px;display:block}
+.oo-capa b{font-size:.86rem;color:var(--navy);line-height:1.25}
+.oo-capa .btn{margin-top:auto}.oo-capa-sem{height:84px;border-radius:9px;background:#f1ecd9;color:#6b6f8a;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;font-size:.82rem;font-weight:700}
 #pe-page .pe-offer{display:flex;flex-direction:column;background:#fff;border:2px solid var(--navy);border-radius:12px;box-shadow:4px 4px 0 var(--navy);overflow:hidden;min-width:0}
 #pe-page .pe-offer h3{margin:0;background:var(--navy);color:var(--yel);font-family:Bevan,Georgia,serif;font-weight:400;font-size:1.25rem;line-height:1.15;padding:14px;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:3px}#pe-page .pe-per{font-size:1.05rem;letter-spacing:-.02em;line-height:1.1}
 #pe-page .pe-offer>div{padding:14px;display:flex;flex-direction:column;gap:8px;min-width:0;flex:1}
@@ -2646,7 +2652,7 @@ function ooResumo(i,limite){
 }
 function ooEntrada(i,datas){
   return {id:i.id,titulo:String(i.titulo||'Oficina').trim()||'Oficina',sinopse:ooResumo(i),descricaoBreve:ooResumo(i,190),
-    faixa:ooFaixa(i),local:String(i.espaco||'').trim()||'Espaço educativo da exposição',capa:i.capa||'',
+    faixa:ooFaixa(i),vagas:(+i.qtd>0?+i.qtd:''),local:String(i.espaco||'').trim()||'Espaço educativo da exposição',capa:i.capa||'',
     horarios:ooHorarios(i),datas:datas.slice()};
 }
 function ooRotuloPadrao(wds,datas){
@@ -2696,31 +2702,72 @@ function ooMesesOficinas(oficinas){
   });
   return lista;
 }
+// E-mail do mês na lógica dos cards: um bloco por oficina aprovada, na
+// mesma ordem dos cartazes (primeira data, depois título), com dias, datas
+// e horários sempre juntos — nunca horário sem data.
+function ooEmailListaDias(datas){
+  const nums=[...new Set((datas||[]).map(d=>+String(d).slice(8,10)))].sort((a,b)=>a-b);
+  return nums.length>1?nums.slice(0,-1).join(', ')+' e '+nums[nums.length-1]:String(nums[0]||'');
+}
+function ooEmailPadroesOf(mes,of){
+  const padroes=(mes.padroes||[]).map(p=>{
+    const entrada=(p.oficinas||[]).find(x=>x.id===of.id);
+    if(!entrada)return null;
+    let datas;
+    if(String(p.chave||'').startsWith('dia:'))datas=of.datas.filter(d=>d===p.chave.slice(4));
+    else if(Array.isArray(p.diasSemana)&&p.diasSemana.length)
+      datas=of.datas.filter(d=>p.diasSemana.includes(new Date(d+'T12:00').getDay()));
+    else datas=of.datas.slice();
+    if(!datas.length)datas=of.datas.slice();
+    return {rotulo:p.rotulo||'',datas,horarios:entrada.horarios||of.horarios||[]};
+  }).filter(Boolean);
+  if(padroes.length)return padroes;
+  const wds=[...new Set(of.datas.map(d=>new Date(d+'T12:00').getDay()))];
+  return [{rotulo:of.datas.length>1?ooRotuloPadrao(wds,of.datas):'',datas:of.datas.slice(),horarios:of.horarios||[]}];
+}
+function ooEmailQuando(mes,of){
+  const nomeMes=mes.nomeCurto.toLowerCase();
+  return ooEmailPadroesOf(mes,of).map(p=>{
+    const horas=(p.horarios.length?p.horarios:[{rotulo:'horário a definir'}]).map(h=>h.rotulo).join(' e ');
+    if(p.datas.length===1){
+      const d=p.datas[0],dia=OO_DIA[new Date(d+'T12:00').getDay()];
+      return dia.charAt(0).toUpperCase()+dia.slice(1)+', '+ooEmailListaDias(p.datas)+' de '+nomeMes+' \u00b7 '+horas;
+    }
+    return (p.rotulo?p.rotulo+' \u2014 ':'')+ooEmailListaDias(p.datas)+' de '+nomeMes+' \u00b7 '+horas;
+  }).join('\n');
+}
+function ooArquivoCapa(of){
+  const capa=String(of.capa||'');
+  const mime=capa.match(/^data:image\/([a-z0-9.+-]+)/i);
+  const url=capa.split(/[?#]/)[0].match(/\.(jpe?g|png|webp|gif|avif)$/i);
+  let ext=mime?mime[1].toLowerCase():(url?url[1].toLowerCase():'jpg');
+  if(ext==='jpeg')ext='jpg';if(ext==='svg+xml')ext='svg';
+  const slug=ooNormTxt(of.titulo).replace(/\s+/g,'-')||'oficina';
+  return 'capa-'+slug+'.'+ext;
+}
+function ooCapasEmail(mes){
+  return ooCartazesMes(mes).oficinas.map(of=>({id:of.id,titulo:of.titulo,capa:of.capa||'',
+    arquivo:of.capa?ooArquivoCapa(of):''}));
+}
 function ooEmailMes(mes,opcoes){
   const o=opcoes||{},nomeMes=mes.nomeCurto.toLowerCase();
   const saudacao=o.saudacao!=null?o.saudacao:'Mari,\n\nSegue a nossa proposta, veja se quer sugerir algum ajuste.';
   const titulo=o.titulo!=null?o.titulo:'Atividades "Entre Letras&Filetes"';
-  const abertura=o.abertura!=null?o.abertura:'Durante o mês de '+nomeMes+', de terça a domingo, você encontra atividades para toda a família no espaço educativo da Exposição Letras&Filetes. Participe!';
+  const abertura=o.abertura!=null?o.abertura:'Durante o m\u00eas de '+nomeMes+', de ter\u00e7a a domingo, voc\u00ea encontra atividades para toda a fam\u00edlia no espa\u00e7o educativo da Exposi\u00e7\u00e3o Letras&Filetes. Participe!';
   const obs=o.obs!=null?o.obs:'';
-  const blocos=mes.padroes.map(p=>{
-    const grupos=new Map();
-    p.oficinas.forEach(of=>{
-      const sig=of.horarios.map(h=>h.rotulo).join('|');
-      if(!grupos.has(sig))grupos.set(sig,{horarios:of.horarios,oficinas:[]});
-      grupos.get(sig).oficinas.push(of);
-    });
-    const partes=[p.rotulo];
-    grupos.forEach(g=>{
-      g.horarios.forEach(h=>partes.push('Das '+h.rotulo));
-      g.oficinas.forEach(of=>{
-        partes.push(of.titulo.toUpperCase());
-        if(of.sinopse)partes.push(of.sinopse);
-        if(of.faixa)partes.push(of.faixa);
-      });
-    });
-    return partes.join('\n\n');
+  const link=o.link!=null?o.link:'https://mediacaosesc.sherocha.com.br/?inscricao=1';
+  const assinatura=o.assinatura!=null?o.assinatura:'Abra\u00e7os,\nEquipe do espa\u00e7o educativo da exposi\u00e7\u00e3o Letras&Filetes';
+  const blocos=ooCartazesMes(mes).oficinas.map(of=>{
+    const partes=[of.titulo.toUpperCase(),ooEmailQuando(mes,of)];
+    if(of.sinopse)partes.push(of.sinopse);
+    const meta=[];
+    if(of.faixa)meta.push('Faixa et\u00e1ria: '+of.faixa);
+    if(of.vagas)meta.push(of.vagas+' vagas por sess\u00e3o');
+    if(meta.length)partes.push(meta.join(' \u00b7 '));
+    return partes.join('\n');
   });
-  return [saudacao,titulo,abertura,...blocos,'Obs:'+(obs?'\n'+obs:'')].filter(x=>String(x).trim()).join('\n\n')+'\n';
+  const fechamento=[obs?'Obs:\n'+obs:'',link?'Inscri\u00e7\u00e3o gratuita: '+link:'',assinatura];
+  return [saudacao,titulo,abertura,...blocos,...fechamento].filter(x=>String(x).trim()).join('\n\n')+'\n';
 }
 // Cartazes do mês: sequência única de cards, sem separar semana/fim de
 // semana. Ordem: primeira data da oficina no mês, depois título.
@@ -2764,11 +2811,12 @@ function ooAplicarOverrides(mes,overrides){
   return {...mes,padroes,oficinas:(mes.oficinas||[]).map(of=>porId[of.id]?{...of,...porId[of.id],datas:of.datas}:of)};
 }
 // Ocultar tabelas por mês: só exibição, não apaga grade nem cadastro.
-// Estado em config/programa.tabelasOcultas['2027-01']=true.
-function ooTabelasOcultas(ocultas,chave){return !!(ocultas&&typeof ocultas==='object'&&ocultas[chave])}
+// Padrão: tabelas ocultas. Estado em config/programa.tabelasOcultas:
+// ausente ou true = ocultas; false explícito = mostrar neste mês.
+function ooTabelasOcultas(ocultas,chave){return !(ocultas&&typeof ocultas==='object'&&ocultas[chave]===false)}
 function ooAlternarTabelas(ocultas,chave){
   const novo={...(ocultas&&typeof ocultas==='object'?ocultas:{})};
-  if(novo[chave])delete novo[chave];else novo[chave]=true;
+  novo[chave]=!ooTabelasOcultas(novo,chave);
   return novo;
 }
 // Mês exibido em “O que oferecemos”: a escolha salva na sessão vence; senão o
@@ -2823,13 +2871,36 @@ function peGradeView(){
   return `<div class=pe-hd><h3>O que oferecemos</h3></div>${seletor}${sel?ooMesHTML(sel,g):'<p class=mut>Nenhum mês com oficinas aprovadas ainda.</p>'}`;
 }
 function ooMesPorChave(chave){const m=ooMesesPainel().find(x=>x.chave===chave);return m&&!m.manual?ooMesEfetivo(m,peGradeData()):m}
+let OO_EMAIL_CAPAS=[];
 function ooFechar(){const o=$('#oobox');if(o)o.remove()}
 function ooEmailAbrir(chave){
-  const mes=ooMesPorChave(chave);if(!mes||!mes.oficinas.length)return toast('Nenhuma oficina aprovada neste mês');
+  const mes=ooMesPorChave(chave);if(!mes||!mes.oficinas.length)return toast('Nenhuma oficina aprovada neste m\u00eas');
   ooFechar();const o=document.createElement('div');o.id='oobox';o.className='mb';o.dataset.chave=chave;
   const assunto='Proposta de Atividades para '+mes.nomeCurto+' "Letras&Filetes"';
-  o.innerHTML=`<div class="mc oo-modal" style="display:block;max-width:880px;padding:16px 16px 18px;max-height:92dvh;overflow:auto"><button type=button class=mx data-oox aria-label="Fechar">✕</button><h3>E-mail para a gestão · ${esc(mes.nome)}</h3><p class=d>Edite o texto antes de copiar ou baixar. Nada é enviado daqui.</p><label>Assunto<input id=oo-assunto value="${esc(assunto)}"></label><label>Texto<textarea id=oo-texto rows=24>${esc(ooEmailMes(mes))}</textarea></label><div class=calbar><button type=button class=btn data-oo-copiar>Copiar texto</button><button type=button class="btn g" data-oo-baixar>Baixar .txt</button><button type=button class="btn g" data-oox>Fechar</button></div></div>`;
+  OO_EMAIL_CAPAS=ooCapasEmail(mes);
+  const comCapa=OO_EMAIL_CAPAS.filter(c=>c.capa&&safe(c.capa)!=='#');
+  const capasHtml=`<section class=oo-capas><h4>Imagens de capa</h4><p class=d>Baixe as capas para anexar ao e-mail.</p><div class=oo-capas-grid>${OO_EMAIL_CAPAS.map(c=>{
+    const src=c.capa?safe(c.capa):'';
+    return src&&src!=='#'?`<div class=oo-capa><img src="${esc(src)}" alt=""><b>${esc(c.titulo)}</b><button type=button class="btn g" data-oo-capa="${esc(c.id)}">Baixar capa</button></div>`
+      :`<div class=oo-capa><div class=oo-capa-sem>sem capa cadastrada</div><b>${esc(c.titulo)}</b></div>`;
+  }).join('')}</div></section>`;
+  o.innerHTML=`<div class="mc oo-modal" style="display:block;max-width:880px;padding:16px 16px 18px;max-height:92dvh;overflow:auto"><button type=button class=mx data-oox aria-label="Fechar">\u2715</button><h3>E-mail para a gest\u00e3o \u00b7 ${esc(mes.nome)}</h3><p class=d>Edite o texto antes de copiar ou baixar. Nada \u00e9 enviado daqui.</p><label>Assunto<input id=oo-assunto value="${esc(assunto)}"></label><label>Texto<textarea id=oo-texto rows=24>${esc(ooEmailMes(mes))}</textarea></label>${capasHtml}<div class=calbar><button type=button class=btn data-oo-copiar>Copiar texto</button><button type=button class="btn g" data-oo-baixar>Baixar .txt</button>${comCapa.length>1?'<button type=button class="btn g" data-oo-capas-todas>Baixar todas as capas</button>':''}<button type=button class="btn g" data-oox>Fechar</button></div></div>`;
   document.body.append(o);const ta=o.querySelector('#oo-texto');if(ta)ta.focus();
+}
+async function ooBaixarCapa(c){
+  if(!c||!c.capa)return;
+  const a=document.createElement('a');a.download=c.arquivo||'capa.jpg';
+  if(String(c.capa).startsWith('data:')){a.href=c.capa;a.click();return}
+  try{
+    const r=await fetch(c.capa);if(!r.ok)throw new Error(r.status);
+    const url=URL.createObjectURL(await r.blob());
+    a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),4000);
+  }catch(e){window.open(c.capa,'_blank','noopener')}
+}
+async function ooBaixarTodasCapas(){
+  const lista=OO_EMAIL_CAPAS.filter(c=>c.capa&&safe(c.capa)!=='#');
+  for(const c of lista){await ooBaixarCapa(c);await new Promise(r=>setTimeout(r,350))}
+  if(lista.length)toast('Capas baixadas: '+lista.length);
 }
 async function ooCopiar(){
   const ta=$('#oo-texto');if(!ta)return;
@@ -2906,6 +2977,8 @@ document.addEventListener('click',e=>{
   const em=e.target.closest('[data-oo-email]');if(em){ooEmailAbrir(em.dataset.ooEmail);return}
   const ca=e.target.closest('[data-oo-cartazes]');if(ca){ooCartazesAbrir(ca.dataset.ooCartazes);return}
   if(e.target.id=='oobox'||e.target.closest('[data-oox]')){ooFechar();return}
+  const cp=e.target.closest('[data-oo-capa]');if(cp){ooBaixarCapa(OO_EMAIL_CAPAS.find(c=>String(c.id)===cp.dataset.ooCapa));return}
+  if(e.target.closest('[data-oo-capas-todas]')){ooBaixarTodasCapas();return}
   if(e.target.closest('[data-oo-copiar]')){ooCopiar();return}
   const bx=e.target.closest('[data-oo-baixar]');
   if(bx)ooBaixar(($('#oobox')||{}).dataset&&$('#oobox').dataset.chave||'mes')

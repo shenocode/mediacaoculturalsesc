@@ -8,18 +8,18 @@ const fim = index.indexOf('/* o-que-oferecemos-mes:fim */');
 assert.ok(ini >= 0 && fim > ini, 'bloco puro presente');
 const ctx = {};
 vm.runInNewContext(index.slice(ini, fim) +
-  '\nthis.ooMesesOficinas=ooMesesOficinas;this.ooEmailMes=ooEmailMes;this.ooCartazesMes=ooCartazesMes;this.MES_INICIAL=MES_INICIAL;this.ooMesVisivel=ooMesVisivel;this.ooAplicarOverrides=ooAplicarOverrides;this.ooChaveOverride=ooChaveOverride;this.ooTabelasOcultas=ooTabelasOcultas;this.ooAlternarTabelas=ooAlternarTabelas;this.ooMesSelecionado=ooMesSelecionado;', ctx);
+  '\nthis.ooMesesOficinas=ooMesesOficinas;this.ooEmailMes=ooEmailMes;this.ooCartazesMes=ooCartazesMes;this.MES_INICIAL=MES_INICIAL;this.ooMesVisivel=ooMesVisivel;this.ooAplicarOverrides=ooAplicarOverrides;this.ooChaveOverride=ooChaveOverride;this.ooTabelasOcultas=ooTabelasOcultas;this.ooAlternarTabelas=ooAlternarTabelas;this.ooMesSelecionado=ooMesSelecionado;this.ooCapasEmail=ooCapasEmail;', ctx);
 const norm = x => JSON.parse(JSON.stringify(x));
 const mesesDe = lista => norm(ctx.ooMesesOficinas(lista));
 
 const terQui = ['2027-01-05', '2027-01-07', '2027-01-12', '2027-01-14', '2027-01-19', '2027-01-21', '2027-01-26', '2027-01-28'];
 const quaSex = ['2027-01-06', '2027-01-08', '2027-01-13', '2027-01-15', '2027-01-20', '2027-01-22', '2027-01-27', '2027-01-29'];
 const oficinas = [
-  { id: 'kit', papel: 'aplicar', status: 'Aprovada', titulo: 'Kit de cartões postais', dias: terQui, hora: '16:00', fim: '18:00', idade: 'A partir de 14 anos', sinopse: 'Postais com carimbos de filetes.', capa: 'https://exemplo.test/kit.jpg' },
+  { id: 'kit', papel: 'aplicar', status: 'Aprovada', titulo: 'Kit de cartões postais', dias: terQui, hora: '16:00', fim: '18:00', idade: 'A partir de 14 anos', qtd: 20, sinopse: 'Postais com carimbos de filetes.', capa: 'https://exemplo.test/kit.jpg' },
   { id: 'barcos', papel: 'aplicar', status: 'Aprovada', titulo: 'Desenho de letras em barcos de papel', dias: terQui, hora: '19:00', fim: '21:00', classif: 'Livre', sinopse: 'Dobraduras personalizadas com os nomes.' },
   { id: 'baloes', papel: 'aplicar', status: 'Aprovada', titulo: 'Balões fileteados', dias: quaSex, hora: '16:00', fim: '18:00', idade: 'Livre / Família', sinopse: 'Balões em dobradura com ornamentos em filetes.' },
   { id: 'cartazes', papel: 'aplicar', status: 'Aprovada', titulo: 'Cartazes-manifesto', dias: quaSex, hora: '19:00', fim: '21:00', classif: '12 anos', sinopse: 'Ideias e reivindicações em palavras e cores.' },
-  { id: 'colagem', papel: 'aplicar', status: 'Aprovada', titulo: 'Colagem cotidiana', dias: ['2027-01-02', '2027-01-10', '2027-01-16', '2027-01-24', '2027-01-30'], hora: '10:00', fim: '12:00', hora2: '14:00', fim2: '16:00', idade: 'Livre / Família', sinopse: 'Composições com recortes.' },
+  { id: 'colagem', papel: 'aplicar', status: 'Aprovada', titulo: 'Colagem cotidiana', dias: ['2027-01-02', '2027-01-10', '2027-01-16', '2027-01-24', '2027-01-30'], hora: '10:00', fim: '12:00', hora2: '14:00', fim2: '16:00', idade: 'Livre / Família', qtd: 25, sinopse: 'Composições com recortes.', capa: 'data:image/png;base64,iVBORw0KGgo=' },
   { id: 'bingo', papel: 'aplicar', status: 'Aprovada', titulo: 'Bingo “Vamos às compras”', dias: ['2027-01-03', '2027-01-09', '2027-01-17', '2027-01-23', '2027-01-31'], hora: '10:00', fim: '12:00', hora2: '14:00', fim2: '16:00', idade: 'Livre / Família', sinopse: 'Cartelas que se completam com as obras sorteadas.' },
   // mês seguinte, um dia só
   { id: 'fev', papel: 'aplicar', status: 'Aprovada', titulo: 'Oficina de fevereiro', dias: ['2027-02-13'], hora: '10:00', fim: '12:00', sinopse: 'Encontro único.' },
@@ -61,16 +61,76 @@ assert.equal(fev.padroes.length, 1);
 assert.equal(fev.padroes[0].rotulo, 'Sábado, 13/02', 'oficina de um dia só');
 assert.equal(fev.oficinas[0].datas.length, 1);
 
-// e-mail no padrão da Sheila
+// e-mail na lógica dos cards: um bloco por oficina, dias+datas+horários juntos
 const email = ctx.ooEmailMes(jan, { obs: 'Revezar os períodos aos fins de semana.' });
 for (const trecho of ['Mari,', 'Atividades "Entre Letras&Filetes"', 'mês de janeiro',
-  'Terças e Quintas'.replace('Q', 'q'), 'Das 16 às 18h', 'KIT DE CARTÕES POSTAIS',
-  'Postais com carimbos de filetes.', 'A partir de 14 anos', 'Quartas e sextas',
-  'Sábados e domingos', 'Das 10 às 12h', 'Das 14 às 16h', 'COLAGEM COTIDIANA',
-  'BINGO “VAMOS ÀS COMPRAS”', 'Obs:\nRevezar os períodos aos fins de semana.']) {
+  'COLAGEM COTIDIANA',
+  'Sábados e domingos — 2, 10, 16, 24 e 30 de janeiro · 10 às 12h e 14 às 16h',
+  'Composições com recortes.', 'Faixa etária: Livre / Família · 25 vagas por sessão',
+  'BINGO “VAMOS ÀS COMPRAS”',
+  'Sábados e domingos — 3, 9, 17, 23 e 31 de janeiro · 10 às 12h e 14 às 16h',
+  'KIT DE CARTÕES POSTAIS',
+  'Terças e quintas — 5, 7, 12, 14, 19, 21, 26 e 28 de janeiro · 16 às 18h',
+  'Postais com carimbos de filetes.', 'Faixa etária: A partir de 14 anos · 20 vagas por sessão',
+  'Obs:\nRevezar os períodos aos fins de semana.',
+  'Inscrição gratuita: https://mediacaosesc.sherocha.com.br/?inscricao=1']) {
   assert.ok(email.includes(trecho), 'e-mail contém: ' + trecho);
 }
-assert.ok(email.indexOf('Das 10 às 12h') < email.indexOf('COLAGEM COTIDIANA'), 'horários antes dos títulos no fim de semana');
+assert.ok(!email.includes('Das 10 às 12h'), 'sem horário solto, sem data');
+assert.ok(email.indexOf('COLAGEM COTIDIANA') < email.indexOf('BINGO'), 'ordem dos cards: primeira data');
+assert.ok(email.indexOf('BINGO') < email.indexOf('KIT DE CARTÕES'), 'ordem dos cards mantida');
+assert.ok(email.trimEnd().endsWith('Equipe do espaço educativo da exposição Letras&Filetes'), 'assinatura no fechamento');
+assert.ok(email.indexOf('Inscrição gratuita:') > email.indexOf('CARTAZES-MANIFESTO'), 'link depois dos blocos');
+// oficina sem vagas/faixa não ganha linha vazia
+const blocoBarcos = email.split('\n\n').find(b => b.startsWith('DESENHO DE LETRAS'));
+assert.ok(blocoBarcos.includes('Faixa etária: Livre'), 'faixa do barcos');
+assert.ok(!blocoBarcos.includes('vagas por sessão'), 'sem qtd, sem linha de vagas');
+
+// fevereiro: fim de semana com todas as datas (o problema relatado)
+const fevEmailMes = mesesDe([
+  { id: 'fds', papel: 'aplicar', status: 'Aprovada', titulo: 'Oficina de fim de semana',
+    dias: ['2027-02-06', '2027-02-07', '2027-02-13', '2027-02-14', '2027-02-20', '2027-02-21', '2027-02-27', '2027-02-28'],
+    hora: '10:00', fim: '12:00', idade: 'Livre / Família', qtd: 15,
+    sinopse: 'Encontros de sábado e domingo.', capa: 'https://exemplo.test/fds.jpeg' },
+  { id: 'semcapa', papel: 'aplicar', status: 'Aprovada', titulo: 'Oficina sem capa',
+    dias: ['2027-02-03'], hora: '16:00', fim: '18:00', apres: 'Apresentação vira sinopse.' }
+])[0];
+const emailFev = ctx.ooEmailMes(fevEmailMes);
+assert.ok(emailFev.includes(
+  'OFICINA DE FIM DE SEMANA\nSábados e domingos — 6, 7, 13, 14, 20, 21, 27 e 28 de fevereiro · 10 às 12h\n' +
+  'Encontros de sábado e domingo.\nFaixa etária: Livre / Família · 15 vagas por sessão'),
+  'fevereiro: bloco completo com datas');
+assert.ok(emailFev.includes('OFICINA SEM CAPA\nQuarta, 3 de fevereiro · 16 às 18h\nApresentação vira sinopse.'),
+  'dia único com data e sinopse de apres');
+console.log('--- exemplo e-mail fevereiro ---\n' + emailFev + '--- fim do exemplo ---');
+
+// padrões diferentes na mesma oficina: cada padrão com suas datas e horários
+const multi = ctx.ooEmailMes({
+  nomeCurto: 'Fevereiro',
+  oficinas: [{ id: 'm', titulo: 'Oficina mista', sinopse: 'Dois padrões.', faixa: 'Livre', vagas: 10,
+    datas: ['2027-02-02', '2027-02-06', '2027-02-09', '2027-02-13'],
+    horarios: [{ rotulo: '16 às 18h' }], capa: '' }],
+  padroes: [
+    { chave: 'sem:2', rotulo: 'Terças', diasSemana: [2],
+      oficinas: [{ id: 'm', horarios: [{ rotulo: '16 às 18h' }] }] },
+    { chave: 'sem:6', rotulo: 'Sábados', diasSemana: [6],
+      oficinas: [{ id: 'm', horarios: [{ rotulo: '10 às 12h' }] }] }
+  ]
+});
+assert.ok(multi.includes('Terças — 2 e 9 de fevereiro · 16 às 18h'), 'padrão de terça com datas');
+assert.ok(multi.includes('Sábados — 6 e 13 de fevereiro · 10 às 12h'), 'padrão de sábado com datas');
+
+// capas do e-mail: baixar com nome da oficina; sem capa indicada
+const capasJan = norm(ctx.ooCapasEmail(jan));
+assert.equal(capasJan.find(c => c.id === 'kit').arquivo, 'capa-kit-de-cartoes-postais.jpg', 'arquivo da capa do kit');
+assert.equal(capasJan.find(c => c.id === 'colagem').arquivo, 'capa-colagem-cotidiana.png', 'extensão do data URI');
+assert.equal(capasJan.find(c => c.id === 'barcos').capa, '', 'barcos sem capa');
+assert.equal(capasJan.find(c => c.id === 'barcos').arquivo, '', 'sem capa, sem arquivo');
+const capasFev = norm(ctx.ooCapasEmail(fevEmailMes));
+assert.equal(capasFev.find(c => c.id === 'fds').arquivo, 'capa-oficina-de-fim-de-semana.jpg', 'jpeg vira jpg no nome');
+for (const marca of ['Baixar capa', 'sem capa cadastrada', 'Baixar todas as capas', 'data-oo-capa', 'ooBaixarCapa']) {
+  assert.ok(index.includes(marca), 'janela do e-mail contém ' + marca);
+}
 
 // cartazes: sequência única do mês, sem separar semana/fim de semana
 const cartazes = norm(ctx.ooCartazesMes(jan));
@@ -252,16 +312,19 @@ const cssCz = ctxCz.ooCartazCSS();
 assert.ok(cssCz.includes('@page{size:A4 portrait') && cssCz.includes('.bar{display:none}'), 'PDF A4 retrato sem barra de instruções');
 assert.ok(cssCz.includes('grid-template-columns:1fr 1fr'), 'cards em grade de 2 colunas');
 
-// ocultar/mostrar tabelas por mês: só exibição, sem apagar grade nem cards
-assert.equal(ctx.ooTabelasOcultas({}, '2027-01'), false, 'tabelas visíveis por padrão');
-assert.equal(ctx.ooTabelasOcultas({ '2027-01': true }, '2027-01'), true, 'janeiro oculto quando marcado');
-assert.equal(ctx.ooTabelasOcultas({ '2027-01': true }, '2027-02'), false, 'ocultar é por mês');
-assert.equal(ctx.ooTabelasOcultas(null, '2027-01'), false, 'sem estado salvo, visível');
-const ocultas1 = norm(ctx.ooAlternarTabelas({}, '2027-01'));
-assert.deepEqual(ocultas1, { '2027-01': true }, 'ocultar grava a preferência do mês');
-assert.deepEqual(norm(ctx.ooAlternarTabelas(ocultas1, '2027-01')), {}, 'mostrar desfaz a preferência');
-assert.deepEqual(norm(ctx.ooAlternarTabelas(ocultas1, '2027-02')), { '2027-01': true, '2027-02': true },
-  'ocultar outro mês não mexe no anterior');
+// ocultar/mostrar tabelas por mês: ocultas por padrão, só exibição,
+// sem apagar grade nem cards
+assert.equal(ctx.ooTabelasOcultas({}, '2027-01'), true, 'tabelas ocultas por padrão');
+assert.equal(ctx.ooTabelasOcultas(null, '2027-01'), true, 'sem estado salvo, ocultas');
+assert.equal(ctx.ooTabelasOcultas({ '2027-01': true }, '2027-01'), true, 'true já salvo continua oculto');
+assert.equal(ctx.ooTabelasOcultas({ '2027-01': false }, '2027-01'), false, 'false explícito mostra neste mês');
+assert.equal(ctx.ooTabelasOcultas({ '2027-01': false }, '2027-02'), true, 'mostrar é por mês; outro mês segue oculto');
+const mostrarJan = norm(ctx.ooAlternarTabelas({}, '2027-01'));
+assert.deepEqual(mostrarJan, { '2027-01': false }, 'mostrar grava false explícito');
+assert.deepEqual(norm(ctx.ooAlternarTabelas(mostrarJan, '2027-01')), { '2027-01': true },
+  'ocultar de novo volta ao padrão');
+assert.deepEqual(norm(ctx.ooAlternarTabelas(mostrarJan, '2027-02')), { '2027-01': false, '2027-02': false },
+  'mostrar outro mês não mexe no anterior');
 for (const marca of ['data-oo-tabelas=', "'Mostrar tabelas':'Ocultar tabelas'", 'ooAlternarTabelasMes',
   'tabelasOcultas', 'aria-pressed="${ocultas?']) {
   assert.ok(index.includes(marca), 'ocultar tabelas contém ' + marca);
