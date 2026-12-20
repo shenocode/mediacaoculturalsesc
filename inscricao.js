@@ -94,6 +94,75 @@
       perguntas: (c && Array.isArray(c.perguntas)) ? c.perguntas : []
     };
   }
+
+  /* inscricao-automatica:inicio */
+  function normTema(t) {
+    return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+  function temaSemelhante(a, b) {
+    var x = normTema(a), y = normTema(b);
+    if (!x || !y) return false;
+    if (x === y) return true;
+    return Math.min(x.length, y.length) >= 8 && (x.indexOf(y) >= 0 || y.indexOf(x) >= 0);
+  }
+  function sessoesDaOficina(i, hoje) {
+    if (!i || !i.id || i.status !== 'Aprovada') return [];
+    if (i.papel && i.papel !== 'aplicar') return [];
+    var titulo = String(i.titulo || '').trim();
+    if (!titulo) return [];
+    var dias = (Array.isArray(i.dias) && i.dias.length ? i.dias : (i.data ? [i.data] : []))
+      .filter(function (d, ix, a) { return /^\d{4}-\d{2}-\d{2}$/.test(d || '') && d >= hoje && a.indexOf(d) === ix; })
+      .sort();
+    var horarios = [[i.hora, i.fim], [i.hora2, i.fim2]].filter(function (h) {
+      return /^\d{2}:\d{2}$/.test(h[0] || '') && /^\d{2}:\d{2}$/.test(h[1] || '') && h[1] > h[0];
+    });
+    var q = parseInt(i.qtd, 10);
+    var vagas = q > 0 ? String(Math.min(500, q)) : '';
+    var out = [];
+    dias.forEach(function (data) {
+      horarios.forEach(function (h) {
+        out.push({
+          id: 'of-' + i.id + '-' + data + '-' + h[0].replace(':', ''),
+          data: data, inicio: h[0], fim: h[1], tema: titulo, vagas: vagas,
+          origem: 'oficina', ideiaId: i.id
+        });
+      });
+    });
+    return out;
+  }
+  function sincronizarSessoes(atuais, ideias, hoje) {
+    var desejadas = [];
+    (ideias || []).forEach(function (i) { desejadas = desejadas.concat(sessoesDaOficina(i, hoje)); });
+    var chave = function (s) { return (s.ideiaId || '') + '|' + s.data + '|' + s.inicio; };
+    var porChave = {};
+    desejadas.forEach(function (s) { porChave[chave(s)] = s; });
+    var consumidas = {}, resultado = [], entrou = 0, saiu = 0, adotou = 0;
+    (atuais || []).forEach(function (s) {
+      if (s && s.ideiaId) {
+        if (s.data < hoje) { resultado.push(s); return; }
+        var d = porChave[chave(s)];
+        if (d && !consumidas[chave(d)]) {
+          consumidas[chave(d)] = true;
+          var nova = Object.assign({}, d, { id: s.id });
+          resultado.push(nova);
+        } else saiu++;
+      } else if (s) resultado.push(s);
+    });
+    desejadas.forEach(function (d) {
+      if (consumidas[chave(d)]) return;
+      consumidas[chave(d)] = true;
+      var ix = resultado.findIndex(function (s) {
+        return !s.ideiaId && s.data === d.data && s.inicio === d.inicio && temaSemelhante(s.tema, d.tema);
+      });
+      if (ix >= 0) { resultado[ix] = Object.assign({}, d, { id: resultado[ix].id }); adotou++; }
+      else { resultado.push(d); entrou++; }
+    });
+    return {
+      sessoes: resultado, entrou: entrou, saiu: saiu, adotou: adotou,
+      mudou: JSON.stringify(resultado) !== JSON.stringify(atuais || [])
+    };
+  }
+  /* inscricao-automatica:fim */
   function opcoesDe(p) {
     if (Array.isArray(p.opcoes)) return p.opcoes.map(function (x) { return String(x || '').trim(); }).filter(Boolean);
     return String(p.opcoes || '').split(/\n/).map(function (x) { return x.trim(); }).filter(Boolean);
@@ -442,7 +511,7 @@
     return /^\d{4}-\d{2}-\d{2}$/.test(data || '') ? data.slice(0, 7) : '';
   }
   function sessaoLinha(s) {
-    return '<div class=insess data-sid="' + esc(s.id) + '"><label>Data<input data-k=data type=date value="' + esc(s.data || '') + '"></label><label>Início<input data-k=inicio type=time value="' + esc(s.inicio || '') + '"></label><label>Fim<input data-k=fim type=time value="' + esc(s.fim || '') + '"></label><label>Tema da oficina<input data-k=tema value="' + esc(s.tema || '') + '" placeholder="Em branco, o horário sai sem tema"></label><label>Vagas<input data-k=vagas type=number min=1 max=500 inputmode=numeric placeholder="sem limite" value="' + esc(s.vagas || '') + '"></label><button type=button class="btn g" data-insact=tirar-sessao>Tirar</button></div>';
+    return '<div class=insess data-sid="' + esc(s.id) + '"' + (s.ideiaId ? ' data-ideia="' + esc(s.ideiaId) + '"' : '') + '><label>Data<input data-k=data type=date value="' + esc(s.data || '') + '"></label><label>Início<input data-k=inicio type=time value="' + esc(s.inicio || '') + '"></label><label>Fim<input data-k=fim type=time value="' + esc(s.fim || '') + '"></label><label>Tema da oficina<input data-k=tema value="' + esc(s.tema || '') + '" placeholder="Em branco, o horário sai sem tema"></label><label>Vagas<input data-k=vagas type=number min=1 max=500 inputmode=numeric placeholder="sem limite" value="' + esc(s.vagas || '') + '"></label><button type=button class="btn g" data-insact=tirar-sessao>Tirar</button>' + (s.ideiaId ? '<span class=mut style="grid-column:1/-1">Automática: vem da oficina aprovada e é atualizada ao aprovar/editar a oficina.</span>' : '') + '</div>';
   }
   function pintarSessoes(lista, abrir) {
     var box = document.getElementById('ins-sessoes');
@@ -509,7 +578,10 @@
     document.querySelectorAll('#ins-sessoes [data-sid]').forEach(function (row) {
       var g = function (k) { var el = row.querySelector('[data-k=' + k + ']'); return el ? el.value.trim() : ''; };
       var vagas = g('vagas');
-      out.push({ id: row.getAttribute('data-sid'), data: g('data'), inicio: g('inicio'), fim: g('fim'), tema: g('tema'), vagas: vagas ? String(Math.max(1, Math.min(500, +vagas || 0))) : '' });
+      var item = { id: row.getAttribute('data-sid'), data: g('data'), inicio: g('inicio'), fim: g('fim'), tema: g('tema'), vagas: vagas ? String(Math.max(1, Math.min(500, +vagas || 0))) : '' };
+      var ideiaId = row.getAttribute('data-ideia');
+      if (ideiaId) { item.origem = 'oficina'; item.ideiaId = ideiaId; }
+      out.push(item);
     });
     return out;
   }
@@ -530,6 +602,37 @@
       });
     });
     return out;
+  }
+
+  var sincronizando = false;
+  async function sincronizar(ideias, opts) {
+    opts = opts || {};
+    if (sincronizando) return null;
+    var cfg = API.cfg ? API.cfg() : null;
+    if (!cfg) return null;
+    if (API.isEd && !API.isEd()) return null;
+    var agora = new Date();
+    var hoje = agora.getFullYear() + '-' + String(agora.getMonth() + 1).padStart(2, '0') + '-' + String(agora.getDate()).padStart(2, '0');
+    var lista = ideias || (API.ideias ? API.ideias() : []);
+    var r = sincronizarSessoes(cfg.sessoes || [], lista || [], hoje);
+    if (!r.mudou) return r;
+    var banco = db();
+    if (!banco) return r;
+    sincronizando = true;
+    try {
+      await banco.collection('config').doc('inscricao').set(Object.assign({}, cfg, { sessoes: r.sessoes }));
+      if (opts.avisar) {
+        var partes = [];
+        if (r.entrou) partes.push(r.entrou + (r.entrou === 1 ? ' sessão entrou' : ' sessões entraram'));
+        if (r.adotou) partes.push(r.adotou + (r.adotou === 1 ? ' sessão manual foi vinculada' : ' sessões manuais foram vinculadas'));
+        if (r.saiu) partes.push(r.saiu + (r.saiu === 1 ? ' sessão saiu' : ' sessões saíram'));
+        if (!partes.length) partes.push('sessões atualizadas');
+        avisar('Inscrição automática: ' + partes.join(', ') + ' no formulário.');
+      }
+    } catch (e) {
+      if (opts.avisar) avisar(msgErro(e, 'Não foi possível sincronizar as sessões de inscrição.'));
+    } finally { sincronizando = false; }
+    return r;
   }
   function pagina() {
     return '<div id=insroot></div>';
@@ -573,6 +676,7 @@
     }
     pintarSessoes(c.sessoes);
     desenhaLista();
+    if (!esperandoCfg) sincronizar(null, { avisar: true });
     var bt = el.querySelector('#inscfg [type=submit]');
     if (esperandoCfg && bt) {
       bt.disabled = true;
@@ -1025,6 +1129,9 @@
     pagina: pagina,
     montar: montar,
     desenhaLista: desenhaLista,
-    cfgChegou: cfgChegou
+    cfgChegou: cfgChegou,
+    sincronizar: sincronizar,
+    sessoesDaOficina: sessoesDaOficina,
+    sincronizarSessoes: sincronizarSessoes
   };
 })();
