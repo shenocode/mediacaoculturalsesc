@@ -10,7 +10,7 @@ const ctx = {};
 vm.runInNewContext(src.slice(ini, fim) + '\nthis.sessoesDaOficina=sessoesDaOficina;this.sincronizarSessoes=sincronizarSessoes;', ctx);
 const norm = x => JSON.parse(JSON.stringify(x));
 const sessoesDaOficina = (i, h) => norm(ctx.sessoesDaOficina(i, h));
-const sincronizarSessoes = (a, i, h) => norm(ctx.sincronizarSessoes(a, i, h));
+const sincronizarSessoes = (a, i, h, o) => norm(ctx.sincronizarSessoes(a, i, h, o));
 
 const HOJE = '2026-12-20';
 const base = {
@@ -49,8 +49,8 @@ assert.equal(r.sessoes.length, 5);
 assert.ok(r.sessoes.some(s => s.id === 'm1' && !s.ideiaId), 'manual sem vínculo preservada');
 assert.equal(r.mudou, true);
 
-// idempotente
-r = sincronizarSessoes(r.sessoes, [base], HOJE);
+// idempotente (com o mapa de oficinas já gravado)
+r = sincronizarSessoes(r.sessoes, [base], HOJE, r.oficinas);
 assert.equal(r.mudou, false);
 assert.equal(r.entrou + r.saiu + r.adotou, 0);
 
@@ -96,5 +96,32 @@ assert.ok((index.match(/sincInsc\(/g) || []).length >= 6, 'gatilhos: status, exc
 assert.match(src, /data-ideia/, 'linha da sessão preserva ideiaId');
 assert.match(src, /item\.origem = 'oficina'/, 'lerSessoes preserva origem');
 assert.match(src, /sincronizar\(null, \{ avisar: true \}\)/, 'backfill ao abrir a configuração');
+
+// caixinha "Precisa de inscrição prévia": desligada não gera e remove as vinculadas
+assert.equal(sessoesDaOficina({ ...base, inscPrevia: false }, HOJE).length, 0, 'inscPrevia=false não gera');
+assert.equal(sessoesDaOficina({ ...base, inscPrevia: true }, HOJE).length, 4, 'inscPrevia=true gera');
+r = sincronizarSessoes(antes, [{ ...base, inscPrevia: false }], HOJE);
+assert.equal(r.sessoes.length, 0, 'desligar a caixinha remove sessões futuras');
+assert.equal(r.saiu, 4);
+
+// mapa de oficinas para os cards: foto/sinopse/faixa/local propagados
+const comMeta = { ...base, capa: 'https://exemplo.test/foto.jpg', sinopse: 'Criar postais com carimbos.', idade: 'A partir de 14 anos', espaco: 'Área do Educativo' };
+r = sincronizarSessoes([], [comMeta], HOJE);
+assert.deepEqual(r.oficinas.of1, {
+  titulo: base.titulo, capa: 'https://exemplo.test/foto.jpg',
+  sinopse: 'Criar postais com carimbos.', faixa: 'A partir de 14 anos', local: 'Área do Educativo'
+});
+r = sincronizarSessoes(r.sessoes, [comMeta], HOJE, r.oficinas);
+assert.equal(r.mudou, false, 'idempotente também no mapa de oficinas');
+// capa data URI gigante não viaja; classificação vira faixa quando idade vazia
+r = sincronizarSessoes([], [{ ...base, capa: 'data:image/jpeg;base64,' + 'a'.repeat(130000), idade: '', classif: 'Livre' }], HOJE);
+assert.equal(r.oficinas.of1.capa, '');
+assert.equal(r.oficinas.of1.faixa, 'Livre');
+
+// selo de sessão automática visível e repintura após sincronizar
+assert.match(src, /insauto/, 'selo de sessão automática na configuração');
+assert.match(src, /pintarSessoes\(r\.sessoes\)/, 'lista repintada após sincronizar (selo sem recarregar)');
+assert.match(index, /inscPrevia/, 'caixinha no cadastro da oficina');
+assert.match(index, /Precisa de inscrição prévia/, 'rótulo da caixinha');
 
 console.log('OK: aprovada gera sessões, demais status/papéis não, adoção, edição, saída de aprovada e idempotência');

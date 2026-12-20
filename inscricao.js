@@ -107,6 +107,7 @@
   }
   function sessoesDaOficina(i, hoje) {
     if (!i || !i.id || i.status !== 'Aprovada') return [];
+    if (i.inscPrevia === false) return [];
     if (i.papel && i.papel !== 'aplicar') return [];
     var titulo = String(i.titulo || '').trim();
     if (!titulo) return [];
@@ -130,7 +131,52 @@
     });
     return out;
   }
-  function sincronizarSessoes(atuais, ideias, hoje) {
+
+  function metaOficina(i) {
+    var capa = String((i && i.capa) || '').trim();
+    if (capa.indexOf('data:') === 0 && capa.length > 120000) capa = '';
+    if (capa && !/^(https?:\/\/|data:image\/)/.test(capa)) capa = '';
+    var faixa = String((i && i.idade) || '').trim();
+    if (!faixa && i && i.classif && i.classif !== 'Não informado') faixa = String(i.classif).trim();
+    return {
+      titulo: String((i && i.titulo) || '').trim(),
+      capa: capa,
+      sinopse: String((i && i.sinopse) || '').trim().slice(0, 700),
+      faixa: faixa,
+      local: String((i && i.espaco) || '').trim()
+    };
+  }
+  function agruparOficinas(sessoes, oficinas) {
+    oficinas = oficinas || {};
+    var grupos = [], porChave = {};
+    (sessoes || []).filter(function (s) { return s && s.data && s.id; })
+      .slice().sort(function (a, b) { return (a.data + a.inicio).localeCompare(b.data + b.inicio); })
+      .forEach(function (s) {
+        var chave = s.ideiaId ? 'of:' + s.ideiaId : 'tema:' + (normTema(s.tema) || 'mediacao-oficina');
+        var g = porChave[chave];
+        if (!g) {
+          var meta = s.ideiaId ? (oficinas[s.ideiaId] || {}) : {};
+          g = porChave[chave] = {
+            chave: chave, ideiaId: s.ideiaId || '',
+            titulo: meta.titulo || String(s.tema || '').trim() || 'Mediação + Oficina',
+            capa: meta.capa || '', sinopse: meta.sinopse || '',
+            faixa: meta.faixa || '', local: meta.local || '',
+            sessoes: [], dias: []
+          };
+          grupos.push(g);
+        }
+        g.sessoes.push(s);
+        var dia = g.dias.find(function (d) { return d.data === s.data; });
+        if (!dia) { dia = { data: s.data, sessoes: [] }; g.dias.push(dia); }
+        dia.sessoes.push(s);
+      });
+    grupos.sort(function (a, b) {
+      return (a.sessoes[0].data + a.sessoes[0].inicio).localeCompare(b.sessoes[0].data + b.sessoes[0].inicio) ||
+        a.titulo.localeCompare(b.titulo, 'pt');
+    });
+    return grupos;
+  }
+  function sincronizarSessoes(atuais, ideias, hoje, oficinasAtuais) {
     var desejadas = [];
     (ideias || []).forEach(function (i) { desejadas = desejadas.concat(sessoesDaOficina(i, hoje)); });
     var chave = function (s) { return (s.ideiaId || '') + '|' + s.data + '|' + s.inicio; };
@@ -157,9 +203,14 @@
       if (ix >= 0) { resultado[ix] = Object.assign({}, d, { id: resultado[ix].id }); adotou++; }
       else { resultado.push(d); entrou++; }
     });
+    var oficinas = {};
+    (ideias || []).forEach(function (i) {
+      if (i && i.id && desejadas.some(function (d) { return d.ideiaId === i.id; })) oficinas[i.id] = metaOficina(i);
+    });
     return {
-      sessoes: resultado, entrou: entrou, saiu: saiu, adotou: adotou,
-      mudou: JSON.stringify(resultado) !== JSON.stringify(atuais || [])
+      sessoes: resultado, oficinas: oficinas, entrou: entrou, saiu: saiu, adotou: adotou,
+      mudou: JSON.stringify(resultado) !== JSON.stringify(atuais || []) ||
+        JSON.stringify(oficinas) !== JSON.stringify(oficinasAtuais || {})
     };
   }
   /* inscricao-automatica:fim */
@@ -192,50 +243,52 @@
     document.body.appendChild(hold);
   }
 
-  function horaHTML(cfg, dia) {
-    var lista = (cfg.sessoes || []).filter(function (s) { return s.data === dia; });
-    if (!dia) return '<p class=mut>Escolha o dia para ver os horários.</p>';
-    if (!lista.length) return '<p class=mut>Não há horário neste dia.</p>';
-    return lista.map(function (s) {
-      var cheio = lotado(s);
-      var tema = String(s.tema || '').trim();
-      var extra = tema ? ' — ' + tema : '';
-      var vaga = s.vagas > 0 ? (cheio ? ' · lotado' : ' · restam ' + (s.vagas - s.usadas)) : '';
-      return '<label class=chk' + (cheio ? ' style="opacity:.55"' : '') + '><input type=radio name=sessao value="' + esc(s.id) + '"' + (cheio ? ' disabled' : '') + '> <span>' + esc(faixa(s.inicio, s.fim) + extra + vaga) + '</span></label>';
-    }).join('');
+  function diaChip(iso) {
+    var d = dataObj(iso);
+    return SEM[d.getDay()].slice(0, 3) + ' ' + d.getDate() + '/' + (d.getMonth() + 1);
   }
-  function diasHTML(cfg) {
-    var dias = [];
-    var temasPorDia = {};
-    (cfg.sessoes || []).forEach(function (s) {
-      if (s.data && dias.indexOf(s.data) < 0) dias.push(s.data);
-      var tema = String(s.tema || '').trim();
-      if (s.data && tema) {
-        temasPorDia[s.data] = temasPorDia[s.data] || [];
-        if (temasPorDia[s.data].indexOf(tema) < 0) temasPorDia[s.data].push(tema);
-      }
-    });
-    dias.sort();
-    if (!dias.length) return '<p class=mut>As datas ainda não foram publicadas.</p>';
-    return '<label>Dia<select name=dia required><option value="">Escolha o dia</option>' + dias.map(function (d) {
-      var ts = temasPorDia[d] || [];
-      var extra = ts.length ? ' \u2014 ' + ts.join(' / ') : '';
-      return '<option value="' + esc(d) + '">' + esc(dataLonga(d) + extra) + '</option>';
-    }).join('') + '</select></label><div class=inshor id=ins-horas><p class=mut>Escolha o dia para ver os horários.</p></div>';
+  function horaChip(s, multiplas) {
+    var cheio = lotado(s);
+    var vagas = s.vagas > 0 ? (cheio ? 'lotado' : (s.vagas - s.usadas) + ((s.vagas - s.usadas) === 1 ? ' vaga' : ' vagas')) : '';
+    return '<label class="inshora' + (cheio ? ' cheia' : '') + '"><input type=' + (multiplas ? 'checkbox name=sessoes' : 'radio name=sessao') +
+      ' value="' + esc(s.id) + '"' + (cheio ? ' disabled' : '') + '><span>' + esc(faixa(s.inicio, s.fim)) +
+      (vagas ? '<small>' + esc(vagas) + '</small>' : '') + '</span></label>';
   }
-  function variasHTML(cfg) {
-    var sessoes = (cfg.sessoes || []).filter(function (s) { return s.data && s.id; }).sort(function (a, b) {
-      return (a.data + a.inicio).localeCompare(b.data + b.inicio);
-    });
-    if (!sessoes.length) return '<p class="insblk mut">As datas ainda não foram publicadas.</p>';
-    var dias = Array.from(new Set(sessoes.map(function (s) { return s.data; })));
-    return '<section class="insblk insvarias" aria-labelledby=ins-varias-titulo><h3 id=ins-varias-titulo>Escolha as oficinas</h3><p class=mut>Marque um ou mais horários, em um ou vários dias.</p>' + dias.map(function (d) {
-      return '<fieldset class=inshor><legend>' + esc(dataLonga(d)) + '</legend>' + sessoes.filter(function (s) { return s.data === d; }).map(function (s) {
-        var cheio = lotado(s);
-        var vagas = s.vagas > 0 ? ' · ' + (cheio ? 'Lotado' : (s.vagas - s.usadas) + (s.vagas - s.usadas === 1 ? ' vaga' : ' vagas')) : '';
-        return '<label class=chk><input type=checkbox name=sessoes value="' + esc(s.id) + '"' + (cheio ? ' disabled' : '') + '><span><strong>' + esc(s.tema || 'Mediação + Oficina') + '</strong><br>' + esc(faixa(s.inicio, s.fim) + vagas) + '</span></label>';
-      }).join('') + '</fieldset>';
-    }).join('') + '<p id=ins-escolhas role=status>Nenhuma sessão selecionada.</p><p id=ins-erro role=alert hidden></p></section>';
+  function cardsHTML(cfg, multiplas) {
+    var grupos = agruparOficinas(cfg.sessoes || [], cfg.oficinas || {});
+    if (!grupos.length) return '<p class="insblk mut">As datas ainda não foram publicadas.</p>';
+    return '<section class="insblk inscards-wrap" aria-labelledby=ins-cards-titulo><h3 id=ins-cards-titulo>Escolha as oficinas</h3>' +
+      '<p class=mut>Toque numa oficina para ver os dias e horários. ' + (multiplas ? 'Você pode escolher quantas quiser.' : 'Escolha um dia e um horário.') + '</p>' +
+      '<div class=inscards>' + grupos.map(function (g, gi) {
+        var livres = g.sessoes.filter(function (x) { return !lotado(x); }).length;
+        var selo = livres ? g.dias.length + (g.dias.length === 1 ? ' data' : ' datas') : 'Esgotado';
+        var foto = /^(https?:\/\/|data:image\/)/.test(g.capa || '')
+          ? '<img class=inscard-foto src="' + esc(g.capa) + '" alt="" loading=lazy>'
+          : '<span class=inscard-foto inscard-semfoto aria-hidden=true>' + esc((g.titulo || 'O').slice(0, 1).toUpperCase()) + '</span>';
+        var painelId = 'inscard-painel-' + gi;
+        return '<article class=inscard data-inscard="' + esc(g.chave) + '">' +
+          '<button type=button class=inscard-topo data-insact=abrir-card aria-expanded=false aria-controls="' + painelId + '">' + foto +
+          '<span class=inscard-tit>' + esc(g.titulo) + '</span>' +
+          (g.faixa ? '<span class=inscard-faixa>' + esc(g.faixa) + '</span>' : '') +
+          '<span class="inscard-selo' + (livres ? '' : ' esgotado') + '">' + esc(selo) + '</span>' +
+          '<span class=inscard-sel data-ins-sel hidden></span></button>' +
+          '<div class=inscard-painel id="' + painelId + '" hidden>' +
+          (g.sinopse ? '<p class=inscard-sinopse>' + esc(g.sinopse) + '</p>' : '') +
+          (g.local ? '<p class=mut>📍 ' + esc(g.local) + '</p>' : '') +
+          '<div class=insdias role=group aria-label="Dias de ' + esc(g.titulo) + '">' + g.dias.map(function (d, di) {
+            var temVaga = d.sessoes.some(function (x) { return !lotado(x); });
+            return '<button type=button class=insdia data-insact=ver-dia data-dia="' + esc(d.data) + '" aria-pressed=' + (di === 0 ? 'true' : 'false') + (temVaga ? '' : ' disabled') + '>' + esc(diaChip(d.data)) + '</button>';
+          }).join('') + '</div>' +
+          g.dias.map(function (d, di) {
+            return '<div class=inshoras data-horas-dia="' + esc(d.data) + '"' + (di === 0 ? '' : ' hidden') + '>' +
+              '<p class=mut>' + esc(dataLonga(d.data)) + '</p><div class=inschiprow>' +
+              d.sessoes.map(function (x) { return horaChip(x, multiplas); }).join('') + '</div></div>';
+          }).join('') +
+          '</div></article>';
+      }).join('') + '</div>' +
+      '<p id=ins-escolhas role=status>Nenhuma oficina selecionada.</p><p id=ins-erro role=alert hidden></p>' +
+      '<div class=insbarra><span data-ins-resumo>Nenhuma oficina selecionada</span>' +
+      '<button type=button class=btn data-insact=continuar>Continuar</button></div></section>';
   }
   function selecionadas(f) {
     var ids = Array.from(f.querySelectorAll('input[name=sessoes]:checked'), function (el) { return el.value; });
@@ -254,9 +307,27 @@
     if (texto) { e.tabIndex = -1; e.focus(); }
   }
   function atualizarEscolhas(f) {
-    var ss = selecionadas(f);
-    f.querySelector('[type=submit]').textContent = ss.length ? 'Confirmar ' + ss.length + (ss.length === 1 ? ' oficina' : ' oficinas') : 'Confirmar oficinas';
-    f.querySelector('#ins-escolhas').textContent = ss.length === 0 ? 'Nenhuma sessão selecionada.' : (ss.length === 1 ? '1 sessão selecionada.' : ss.length + ' sessões selecionadas.') + (conflito(ss) ? ' Há horários que se sobrepõem. Desmarque um deles para continuar.' : '');
+    var multiplas = !!(PUB && PUB.multiplas);
+    var ss = multiplas ? selecionadas(f) : (PUB ? (PUB.sessoes || []).filter(function (x) {
+      var el = f.querySelector('input[name=sessao]:checked');
+      return el && x.id === el.value;
+    }) : []);
+    var bt = f.querySelector('[type=submit]');
+    if (bt && multiplas) bt.textContent = ss.length ? 'Confirmar ' + ss.length + (ss.length === 1 ? ' oficina' : ' oficinas') : 'Confirmar oficinas';
+    var txt = ss.length === 0 ? 'Nenhuma oficina selecionada.' :
+      (ss.length === 1 ? '1 horário selecionado.' : ss.length + ' horários selecionados.') +
+      (conflito(ss) ? ' Há horários que se sobrepõem. Desmarque um deles para continuar.' : '');
+    var escEl = f.querySelector('#ins-escolhas');
+    if (escEl) escEl.textContent = txt;
+    var resumo = f.querySelector('[data-ins-resumo]');
+    if (resumo) resumo.textContent = ss.length === 0 ? 'Nenhuma oficina selecionada' :
+      ss.length + (ss.length === 1 ? ' horário selecionado' : ' horários selecionados') + (conflito(ss) ? ' · horários sobrepostos' : '');
+    f.querySelectorAll('[data-inscard]').forEach(function (card) {
+      var n = card.querySelectorAll('input[name=sessoes]:checked, input[name=sessao]:checked').length;
+      var selo = card.querySelector('[data-ins-sel]');
+      if (selo) { selo.hidden = !n; selo.textContent = n ? '✓ ' + n + (n === 1 ? ' horário' : ' horários') : ''; }
+      card.classList.toggle('tem-sel', !!n);
+    });
     escolhaErro(f, '');
   }
   function perguntasHTML(cfg) {
@@ -287,14 +358,15 @@
     hold.innerHTML = '<section class="card vpub">' + ban +
       '<h2>' + esc(PUB.titulo || 'Inscrição Mediação + Oficina') + '</h2>' +
       (PUB.subtitulo ? '<p class=d>' + esc(PUB.subtitulo) + '</p>' : '') +
-      (PUB.intro ? '<p>' + esc(PUB.multiplas ? PUB.intro.replace(/Escolha um dia e um horário\.?/gi, 'Escolha uma ou mais oficinas.') : PUB.intro) + '</p>' : '') +
+      (PUB.intro ? '<p>' + esc(PUB.multiplas ? PUB.intro.replace(/Escolha um dia e um horário\.?/gi, 'Escolha as oficinas que quiser.') : PUB.intro) + '</p>' : '') +
       '<form id=inspub novalidate>' +
+      cardsHTML(PUB, !!PUB.multiplas) +
+      '<div class=insblk id=ins-dados><h3>Seus dados</h3></div>' +
       '<label>Nome completo<input name=nome required autocomplete=name></label>' +
       '<label>E-mail<input name=email type=email required autocomplete=email inputmode=email></label>' +
       '<label>Idade<input name=idade type=number min=1 max=120 required inputmode=numeric></label>' +
       '<label>WhatsApp<input name=whats type=tel required autocomplete=tel inputmode=tel placeholder="(19) 99999-9999"></label>' +
       '<div class=insblk><b>' + (PUB.multiplas ? 'Acompanhantes (opcional)' : 'Outras pessoas no mesmo horário') + '</b><p class=mut>' + (PUB.multiplas ? 'As mesmas pessoas entram em todas as sessões escolhidas. ' : '') + 'Cada uma entra com nome completo e idade. Dá para incluir até 5.</p><div id=ins-acomp></div><p><button type=button class="btn g" data-insact=mais-acomp>Incluir outra pessoa</button></p></div>' +
-      (PUB.multiplas ? variasHTML(PUB) : diasHTML(PUB)) +
       perguntasHTML(PUB) +
       '<div class=insblk id=ins-menor hidden><b>Menor de 18 anos</b><p class=mut>A lei pede autorização de um responsável quando a inscrição inclui criança ou adolescente.</p><label>Nome do responsável legal<input name=responsavel autocomplete=name></label><label class=chk><input type=checkbox name=respOk> Sou o responsável legal e autorizo o tratamento dos dados de quem tem menos de 18 anos, só para esta atividade.</label></div>' +
       '<div class=insfoot><label class=chk><input type=checkbox name=lgpd required> Li a política de privacidade e autorizo o uso destes dados pelo Educativo do Sesc, só para esta atividade.</label><button type=button class="btn g" data-insact=privacidade>Política de privacidade — LGPD</button><button class=btn type=submit>' + (PUB.multiplas ? 'Confirmar oficinas' : 'Confirmar inscrição') + '</button></div>' +
@@ -511,7 +583,7 @@
     return /^\d{4}-\d{2}-\d{2}$/.test(data || '') ? data.slice(0, 7) : '';
   }
   function sessaoLinha(s) {
-    return '<div class=insess data-sid="' + esc(s.id) + '"' + (s.ideiaId ? ' data-ideia="' + esc(s.ideiaId) + '"' : '') + '><label>Data<input data-k=data type=date value="' + esc(s.data || '') + '"></label><label>Início<input data-k=inicio type=time value="' + esc(s.inicio || '') + '"></label><label>Fim<input data-k=fim type=time value="' + esc(s.fim || '') + '"></label><label>Tema da oficina<input data-k=tema value="' + esc(s.tema || '') + '" placeholder="Em branco, o horário sai sem tema"></label><label>Vagas<input data-k=vagas type=number min=1 max=500 inputmode=numeric placeholder="sem limite" value="' + esc(s.vagas || '') + '"></label><button type=button class="btn g" data-insact=tirar-sessao>Tirar</button>' + (s.ideiaId ? '<span class=mut style="grid-column:1/-1">Automática: vem da oficina aprovada e é atualizada ao aprovar/editar a oficina.</span>' : '') + '</div>';
+    return '<div class=insess data-sid="' + esc(s.id) + '"' + (s.ideiaId ? ' data-ideia="' + esc(s.ideiaId) + '"' : '') + '><label>Data<input data-k=data type=date value="' + esc(s.data || '') + '"></label><label>Início<input data-k=inicio type=time value="' + esc(s.inicio || '') + '"></label><label>Fim<input data-k=fim type=time value="' + esc(s.fim || '') + '"></label><label>Tema da oficina<input data-k=tema value="' + esc(s.tema || '') + '" placeholder="Em branco, o horário sai sem tema"></label><label>Vagas<input data-k=vagas type=number min=1 max=500 inputmode=numeric placeholder="sem limite" value="' + esc(s.vagas || '') + '"></label><button type=button class="btn g" data-insact=tirar-sessao>Tirar</button>' + ((s.ideiaId || s.origem === 'oficina') ? '<span class=insauto>⧉ Automática · vem da oficina aprovada e é atualizada ao aprovar/editar a oficina</span>' : '') + '</div>';
   }
   function pintarSessoes(lista, abrir) {
     var box = document.getElementById('ins-sessoes');
@@ -614,13 +686,16 @@
     var agora = new Date();
     var hoje = agora.getFullYear() + '-' + String(agora.getMonth() + 1).padStart(2, '0') + '-' + String(agora.getDate()).padStart(2, '0');
     var lista = ideias || (API.ideias ? API.ideias() : []);
-    var r = sincronizarSessoes(cfg.sessoes || [], lista || [], hoje);
+    var r = sincronizarSessoes(cfg.sessoes || [], lista || [], hoje, cfg.oficinas || {});
     if (!r.mudou) return r;
     var banco = db();
     if (!banco) return r;
     sincronizando = true;
     try {
-      await banco.collection('config').doc('inscricao').set(Object.assign({}, cfg, { sessoes: r.sessoes }));
+      await banco.collection('config').doc('inscricao').set(Object.assign({}, cfg, { sessoes: r.sessoes, oficinas: r.oficinas }));
+      var caixaSessoes = document.getElementById('ins-sessoes');
+      var editandoCfg = document.activeElement && document.activeElement.closest && document.activeElement.closest('#inscfg');
+      if (caixaSessoes && !editandoCfg) pintarSessoes(r.sessoes);
       if (opts.avisar) {
         var partes = [];
         if (r.entrou) partes.push(r.entrou + (r.entrou === 1 ? ' sessão entrou' : ' sessões entraram'));
@@ -730,6 +805,11 @@
       whats: digitos(f.whats.value) || '19976030128',
       banner: f.banner.value.trim(),
       sessoes: sessoes,
+      oficinas: (function () {
+        var atuais = (API.cfg && API.cfg() && API.cfg().oficinas) || {}, out = {};
+        sessoes.forEach(function (x) { if (x.ideiaId && atuais[x.ideiaId]) out[x.ideiaId] = atuais[x.ideiaId]; });
+        return out;
+      })(),
       perguntas: lerPerguntas().filter(function (p) { return p.rotulo; })
     };
     var banco = db();
@@ -875,6 +955,35 @@
     var t = e.target.closest ? e.target.closest('[data-insact]') : null;
     if (!t) return;
     var act = t.getAttribute('data-insact');
+    if (act === 'abrir-card') {
+      e.preventDefault();
+      var card = t.closest('[data-inscard]');
+      var painel = card && card.querySelector('.inscard-painel');
+      if (!painel) return;
+      var abrir = painel.hidden;
+      painel.hidden = !abrir;
+      card.classList.toggle('aberto', abrir);
+      t.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+      return;
+    }
+    if (act === 'ver-dia') {
+      e.preventDefault();
+      var cardD = t.closest('[data-inscard]');
+      if (!cardD) return;
+      cardD.querySelectorAll('[data-insact=ver-dia]').forEach(function (b) { b.setAttribute('aria-pressed', b === t ? 'true' : 'false'); });
+      cardD.querySelectorAll('[data-horas-dia]').forEach(function (box) {
+        box.hidden = box.getAttribute('data-horas-dia') !== t.getAttribute('data-dia');
+      });
+      return;
+    }
+    if (act === 'continuar') {
+      e.preventDefault();
+      var dados = document.getElementById('ins-dados');
+      if (dados) dados.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      var nome = document.querySelector('#inspub [name=nome]');
+      if (nome) setTimeout(function () { nome.focus({ preventScroll: true }); }, 450);
+      return;
+    }
     if (act === 'privacidade') { e.preventDefault(); abrirPrivacidade(); return; }
     if (act === 'fechar-privacidade') {
       var box = document.getElementById('ins-lgpd');
@@ -1072,12 +1181,7 @@
     if (!t) return;
     if (t.id === 'ins-filtro') { FILTRO = t.value; desenhaLista(); return; }
     if (t.id === 'ins-oculta') { OCULTAR = t.checked; desenhaLista(); return; }
-    if (t.name === 'sessoes' && t.form && t.form.id === 'inspub' && PUB) atualizarEscolhas(t.form);
-    if (t.name === 'dia' && t.form && t.form.id === 'inspub' && PUB) {
-      var box = document.getElementById('ins-horas');
-      if (box) box.innerHTML = horaHTML(PUB, t.value);
-      return;
-    }
+    if ((t.name === 'sessoes' || t.name === 'sessao') && t.form && t.form.id === 'inspub' && PUB) atualizarEscolhas(t.form);
     if (t.getAttribute && t.getAttribute('data-k') === 'mes-novo') {
       var detM = t.closest('[data-mes]');
       if (detM) moverMes(detM.getAttribute('data-mes'), t.value);
@@ -1115,7 +1219,7 @@
   if (!document.getElementById('ins-css')) {
     var s = document.createElement('style');
     s.id = 'ins-css';
-    s.textContent = '.insvarias fieldset{min-width:0;margin:8px 0;border:0;padding:4px 0 12px}.insvarias legend{font-weight:800;padding:0 0 4px}.insvarias .chk{min-height:48px;gap:10px}.insvarias input{width:22px;height:22px;flex:none;margin:0;accent-color:#2d2e5f}.insvarias input:disabled+span{opacity:.6}#ins-erro{color:#a62825}.ins-confirmadas li{margin-bottom:12px}.insban{width:100%;max-height:240px;object-fit:cover;border-radius:12px;display:block;margin:0 0 12px}.inscomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.insblk{grid-column:1/-1}.insduo{grid-column:1/-1;display:grid;grid-template-columns:1fr 120px auto;gap:8px;align-items:end;margin:0 0 8px}.inshor{grid-column:1/-1;display:flex;flex-direction:column;gap:8px}.inshor .chk{background:#fff;border:2px solid #2d2e5f;border-radius:10px;padding:8px 10px}.insfoot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding-top:12px;border-top:1.5px solid #ead9a4}.insfoot .chk{flex:1 1 240px;align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}.insfoot .chk input[type=checkbox],#ins-menor .chk input[type=checkbox]{width:22px;height:22px;min-width:22px;margin:1px 0 0;padding:0;flex:none;accent-color:#2d2e5f;cursor:pointer}#ins-menor .chk{align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}#ins-menor{grid-column:1/-1;background:#fff8e1;border-radius:10px;padding:10px}#ins-menor[hidden],#ins-lgpd[hidden]{display:none!important}.insess{display:grid;grid-template-columns:150px 120px 120px minmax(140px,1fr) 110px auto;gap:8px;align-items:end;margin:0 0 8px}.insperg{display:grid;grid-template-columns:minmax(160px,1fr) 160px auto;gap:8px;align-items:end;margin:0 0 8px;padding-bottom:8px;border-bottom:1px dashed #ead9a4}.insperg [data-ops]{grid-column:1/-1}.insadd{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:0 0 10px}.insw{overflow:auto}.inst{border-collapse:collapse;width:100%;min-width:720px;font-size:13px}.inst th,.inst td{border-bottom:1px solid #e2dcc8;padding:6px 8px;text-align:left;vertical-align:top}.inst th{color:#2d2e5f}.inst tr.off{opacity:.55}.inst .btn{margin:0 0 4px;padding:6px 8px;font-size:12px}html.soins nav,html.soins #authbtn,html.soins .vsel{display:none!important}html.soins [data-hhome]{cursor:default}@media(max-width:700px){.insduo,.insess{grid-template-columns:1fr 1fr}.insperg{grid-template-columns:1fr}.insfoot .btn{width:100%}}#insroot .inssecao{margin:18px 0 8px}#inscfg .insbts{display:flex;flex-wrap:wrap;gap:12px;flex:1 0 100%;align-items:center}#inscfg .insbts .btn{margin:0;align-self:center}#inscfg .insblk>p:last-child .btn{margin:0}.insmes{border:2px solid #2d2e5f;border-radius:12px;background:#fffdf8;margin:0 0 10px}.insmes-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;background:#f4ead0;border-radius:10px}.insmes[data-open] .insmes-bar{border-radius:10px 10px 0 0}.insmes-seta{width:36px;height:36px;flex:none;border:0;border-radius:8px;background:transparent;color:#2d2e5f;font:800 18px Nunito,sans-serif;cursor:pointer;padding:0}.insmes-seta::before{content:"▸"}.insmes[data-open] .insmes-seta::before{content:"▾"}.insmes-tog,.insmes-tit{flex:1;min-width:160px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:none;border:0;padding:4px 2px;margin:0;cursor:pointer;text-align:left;color:#2d2e5f;font:800 16px Nunito,sans-serif}.insmes-tit{cursor:default}.insmes-nome{font:800 16px Nunito,sans-serif;color:#2d2e5f}.insmes-qtd{font:700 13px Nunito,sans-serif;color:#6b6c85}.insmes-acts{margin-left:auto;display:flex;gap:6px;align-items:center}.insmes-acts .btn{margin:0;padding:6px 10px;font-size:13px;align-self:center}.insmes-corpo{padding:10px 10px 2px;overflow-x:auto}.insmes:not([data-open]) .insmes-corpo{display:none}.insmes-edit{margin:0;min-width:180px;flex:1}.insmes-edit input{margin:0}';
+    s.textContent = '.insauto{grid-column:1/-1;justify-self:start;background:#ebb819;color:#2d2e5f;font:800 12px Nunito,sans-serif;border-radius:999px;padding:3px 10px}.inscards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:10px 0}.inscard{border:2px solid #2d2e5f;border-radius:12px;background:#fff;overflow:hidden;box-shadow:3px 3px 0 #2d2e5f}.inscard.aberto{grid-column:1/-1}.inscard.tem-sel{outline:3px solid #ebb819;outline-offset:-3px}.inscard-topo{display:flex;flex-direction:column;gap:2px;width:100%;padding:0 0 8px;background:none;border:0;cursor:pointer;text-align:left;font:inherit;color:inherit}.inscard-foto{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#f3efe2}.inscard-semfoto{display:flex;align-items:center;justify-content:center;background:#2d2e5f;color:#ebb819;font:400 2.2rem Bevan,Georgia,serif}.inscard-tit{font-weight:800;color:#2d2e5f;line-height:1.2;padding:6px 8px 0}.inscard-faixa{font-size:12.5px;color:#6b6c85;padding:0 8px}.inscard-selo{align-self:flex-start;margin:4px 8px 0;background:#ebb819;color:#2d2e5f;font:800 11.5px Nunito,sans-serif;border-radius:999px;padding:2px 8px}.inscard-selo.esgotado{background:#c4301b;color:#fff}.inscard-sel{align-self:flex-start;margin:4px 8px 0;background:#2e7d32;color:#fff;font:800 11.5px Nunito,sans-serif;border-radius:999px;padding:2px 8px}.inscard-painel{padding:0 12px 12px;border-top:1.5px dashed #ead9a4}.inscard-sinopse{margin:10px 0 4px;line-height:1.45}.insdias{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.insdia{border:2px solid #2d2e5f;background:#fff;color:#2d2e5f;border-radius:999px;padding:7px 12px;font:800 13.5px Nunito,sans-serif;cursor:pointer}.insdia[aria-pressed=true]{background:#2d2e5f;color:#ebb819}.insdia:disabled{opacity:.45;cursor:default;text-decoration:line-through}.inschiprow{display:flex;flex-wrap:wrap;gap:8px}.inshora{display:inline-flex;align-items:center;gap:7px;border:2px solid #2d2e5f;border-radius:10px;padding:8px 10px;background:#fffdf8;cursor:pointer;font-weight:800;color:#2d2e5f}.inshora input{width:20px;height:20px;margin:0;accent-color:#c4301b;flex:none}.inshora small{display:block;font-weight:700;color:#6b6c85}.inshora:has(input:checked){background:#ebb819}.inshora.cheia{opacity:.55;cursor:default}.insbarra{position:sticky;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#2d2e5f;color:#fff;border-radius:12px;padding:10px 12px;margin:12px 0 4px;box-shadow:0 -2px 10px rgba(45,46,95,.25)}.insbarra .btn{margin:0;flex:none}@media(max-width:420px){.inscards{grid-template-columns:1fr 1fr}}.insvarias fieldset{min-width:0;margin:8px 0;border:0;padding:4px 0 12px}.insvarias legend{font-weight:800;padding:0 0 4px}.insvarias .chk{min-height:48px;gap:10px}.insvarias input{width:22px;height:22px;flex:none;margin:0;accent-color:#2d2e5f}.insvarias input:disabled+span{opacity:.6}#ins-erro{color:#a62825}.ins-confirmadas li{margin-bottom:12px}.insban{width:100%;max-height:240px;object-fit:cover;border-radius:12px;display:block;margin:0 0 12px}.inscomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.insblk{grid-column:1/-1}.insduo{grid-column:1/-1;display:grid;grid-template-columns:1fr 120px auto;gap:8px;align-items:end;margin:0 0 8px}.inshor{grid-column:1/-1;display:flex;flex-direction:column;gap:8px}.inshor .chk{background:#fff;border:2px solid #2d2e5f;border-radius:10px;padding:8px 10px}.insfoot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding-top:12px;border-top:1.5px solid #ead9a4}.insfoot .chk{flex:1 1 240px;align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}.insfoot .chk input[type=checkbox],#ins-menor .chk input[type=checkbox]{width:22px;height:22px;min-width:22px;margin:1px 0 0;padding:0;flex:none;accent-color:#2d2e5f;cursor:pointer}#ins-menor .chk{align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}#ins-menor{grid-column:1/-1;background:#fff8e1;border-radius:10px;padding:10px}#ins-menor[hidden],#ins-lgpd[hidden]{display:none!important}.insess{display:grid;grid-template-columns:150px 120px 120px minmax(140px,1fr) 110px auto;gap:8px;align-items:end;margin:0 0 8px}.insperg{display:grid;grid-template-columns:minmax(160px,1fr) 160px auto;gap:8px;align-items:end;margin:0 0 8px;padding-bottom:8px;border-bottom:1px dashed #ead9a4}.insperg [data-ops]{grid-column:1/-1}.insadd{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:0 0 10px}.insw{overflow:auto}.inst{border-collapse:collapse;width:100%;min-width:720px;font-size:13px}.inst th,.inst td{border-bottom:1px solid #e2dcc8;padding:6px 8px;text-align:left;vertical-align:top}.inst th{color:#2d2e5f}.inst tr.off{opacity:.55}.inst .btn{margin:0 0 4px;padding:6px 8px;font-size:12px}html.soins nav,html.soins #authbtn,html.soins .vsel{display:none!important}html.soins [data-hhome]{cursor:default}@media(max-width:700px){.insduo,.insess{grid-template-columns:1fr 1fr}.insperg{grid-template-columns:1fr}.insfoot .btn{width:100%}}#insroot .inssecao{margin:18px 0 8px}#inscfg .insbts{display:flex;flex-wrap:wrap;gap:12px;flex:1 0 100%;align-items:center}#inscfg .insbts .btn{margin:0;align-self:center}#inscfg .insblk>p:last-child .btn{margin:0}.insmes{border:2px solid #2d2e5f;border-radius:12px;background:#fffdf8;margin:0 0 10px}.insmes-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;background:#f4ead0;border-radius:10px}.insmes[data-open] .insmes-bar{border-radius:10px 10px 0 0}.insmes-seta{width:36px;height:36px;flex:none;border:0;border-radius:8px;background:transparent;color:#2d2e5f;font:800 18px Nunito,sans-serif;cursor:pointer;padding:0}.insmes-seta::before{content:"▸"}.insmes[data-open] .insmes-seta::before{content:"▾"}.insmes-tog,.insmes-tit{flex:1;min-width:160px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:none;border:0;padding:4px 2px;margin:0;cursor:pointer;text-align:left;color:#2d2e5f;font:800 16px Nunito,sans-serif}.insmes-tit{cursor:default}.insmes-nome{font:800 16px Nunito,sans-serif;color:#2d2e5f}.insmes-qtd{font:700 13px Nunito,sans-serif;color:#6b6c85}.insmes-acts{margin-left:auto;display:flex;gap:6px;align-items:center}.insmes-acts .btn{margin:0;padding:6px 10px;font-size:13px;align-self:center}.insmes-corpo{padding:10px 10px 2px;overflow-x:auto}.insmes:not([data-open]) .insmes-corpo{display:none}.insmes-edit{margin:0;min-width:180px;flex:1}.insmes-edit input{margin:0}';
     document.head.appendChild(s);
   }
   document.addEventListener('click', onClick);
@@ -1132,6 +1236,7 @@
     cfgChegou: cfgChegou,
     sincronizar: sincronizar,
     sessoesDaOficina: sessoesDaOficina,
-    sincronizarSessoes: sincronizarSessoes
+    sincronizarSessoes: sincronizarSessoes,
+    agruparOficinas: agruparOficinas
   };
 })();
