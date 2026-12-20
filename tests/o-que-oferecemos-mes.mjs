@@ -8,7 +8,7 @@ const fim = index.indexOf('/* o-que-oferecemos-mes:fim */');
 assert.ok(ini >= 0 && fim > ini, 'bloco puro presente');
 const ctx = {};
 vm.runInNewContext(index.slice(ini, fim) +
-  '\nthis.ooMesesOficinas=ooMesesOficinas;this.ooEmailMes=ooEmailMes;this.ooCartazesMes=ooCartazesMes;', ctx);
+  '\nthis.ooMesesOficinas=ooMesesOficinas;this.ooEmailMes=ooEmailMes;this.ooCartazesMes=ooCartazesMes;this.MES_INICIAL=MES_INICIAL;this.ooMesVisivel=ooMesVisivel;', ctx);
 const norm = x => JSON.parse(JSON.stringify(x));
 const mesesDe = lista => norm(ctx.ooMesesOficinas(lista));
 
@@ -25,7 +25,8 @@ const oficinas = [
   { id: 'fev', papel: 'aplicar', status: 'Aprovada', titulo: 'Oficina de fevereiro', dias: ['2027-02-13'], hora: '10:00', fim: '12:00', sinopse: 'Encontro único.' },
   // não entram: status/papel errados
   { id: 'rasc', papel: 'aplicar', status: 'Rascunho', titulo: 'Rascunho', dias: terQui, hora: '16:00', fim: '18:00' },
-  { id: 'cot', papel: 'cotidiana', status: 'Aprovada', titulo: 'Ativação', dias: terQui, hora: '16:00', fim: '18:00' }
+  { id: 'cot', papel: 'cotidiana', status: 'Aprovada', titulo: 'Ativação', dias: terQui, hora: '16:00', fim: '18:00' },
+  { id: 'part', papel: 'participar', status: 'Aprovada', titulo: 'Oficina para participar', dias: terQui, hora: '16:00', fim: '18:00' }
 ];
 
 const meses = mesesDe(oficinas);
@@ -92,4 +93,48 @@ for (const marca of ['data-oo-email', 'data-oo-cartazes', 'data-oo-mes', 'ooEmai
   assert.ok(index.includes(marca), 'interface contém ' + marca);
 }
 
-console.log('OK: meses, padrões de janeiro, e-mail e cartazes semana/fim de semana');
+// corte de exibição: começa em dezembro de 2026, outubro/novembro ocultos
+assert.equal(ctx.MES_INICIAL, '2026-12');
+assert.equal(ctx.ooMesVisivel('2026-10'), false, 'outubro de 2026 oculto');
+assert.equal(ctx.ooMesVisivel('2026-11'), false, 'novembro de 2026 oculto');
+assert.equal(ctx.ooMesVisivel('2026-12'), true, 'dezembro de 2026 aparece');
+assert.equal(ctx.ooMesVisivel('2027-01'), true, 'janeiro de 2027 aparece');
+const corte = mesesDe([
+  { id: 'out', papel: 'aplicar', status: 'Aprovada', titulo: 'Outubro', dias: ['2026-10-06'], hora: '16:00', fim: '18:00' },
+  { id: 'nov', papel: 'aplicar', status: 'Aprovada', titulo: 'Novembro', dias: ['2026-11-03'], hora: '16:00', fim: '18:00' },
+  { id: 'dez', papel: 'aplicar', status: 'Aprovada', titulo: 'Dezembro', dias: ['2026-12-01'], hora: '16:00', fim: '18:00' },
+  { id: 'vira', papel: 'aplicar', status: 'Aprovada', titulo: 'Vira o mês', dias: ['2026-11-30', '2026-12-07'], hora: '16:00', fim: '18:00' },
+  { id: 'jan', papel: 'aplicar', status: 'Aprovada', titulo: 'Janeiro', dias: ['2027-01-05'], hora: '16:00', fim: '18:00' }
+]);
+assert.deepEqual(corte.map(m => m.chave), ['2026-12', '2027-01'], 'só dezembro em diante');
+assert.deepEqual(corte[0].oficinas.map(o => o.id).sort(), ['dez', 'vira'], 'quem atravessa nov/dez aparece em dezembro');
+assert.deepEqual(corte[0].oficinas.find(o => o.id === 'vira').datas, ['2026-12-07'], 'datas de novembro não vazam para dezembro');
+
+// seções recolhíveis: começam fechadas, cabeçalho clicável com aria-expanded
+for (const marca of ['data-oo-toggle', 'aria-expanded="${aberto?', 'aria-controls="pe-mes-corpo-',
+  'oo-mes-corpo', "' hidden'", 'oo-meses-abertos', 'ooMesDefinirAberto', "aberto?'▾':'▸'"]) {
+  assert.ok(index.includes(marca), 'recolhível contém ' + marca);
+}
+// botões de gerar ficam no cabeçalho, fora do corpo recolhível
+const hd = index.indexOf('function ooMesHTML');
+assert.ok(index.indexOf('data-oo-email', hd) < index.indexOf('oo-mes-corpo', hd), 'gerar e-mail/cartazes acessíveis com a seção recolhida');
+// lista de oficinas por mês usa o mesmo corte
+assert.ok(/function ofGrupo[\s\S]{0,400}ooMesVisivel/.test(index), 'ofGrupo respeita o corte');
+assert.ok(index.includes("ofGrupo(i)!='zz0'"), 'meses ocultos fora da lista de oficinas');
+
+// área de oficinas só mostra as cadastradas para aplicar
+assert.ok(!jan.oficinas.some(o => o.id === 'part'), 'participar fora de “O que oferecemos”');
+assert.ok(index.includes('const SHOW_OF_PARTICIPAR=false;'), 'seção “Oficinas para participar” oculta');
+assert.ok(!index.includes("'oficinas para participar'"), 'sem KPI de oficinas para participar no Início');
+assert.ok(!index.includes('<span>Para participar</span>'), 'sem contador “Para participar” no Início');
+assert.ok(index.includes("apl=all.filter(i=>papelOf(i)=='aplicar'"), 'lista da área só com aplicar');
+assert.ok(!index.includes("put('#l-part'"), 'sem renderização da lista participar');
+assert.ok(index.includes("filter(i=>papelOf(i)=='aplicar').sort(ofPorData)"), 'planilha CSV só com aplicar');
+// seletor de papel: aplicar não oferece participar; registro antigo pode converter
+assert.ok(index.includes('<input type=hidden name=papel value=aplicar>'), 'edição de aplicar sem opção participar');
+assert.ok(index.includes('const papelSel=part?'), 'seletor completo só p/ registro participar antigo');
+// rascunho de aplicar continua acessível em “Outras oficinas”
+assert.ok(index.includes("if(s=='Rascunho'||s=='Nova'||s=='Em análise')return 'zz2'"), 'rascunho de aplicar no grupo visível');
+assert.ok(index.includes("put('#l-ofp',apl.filter"), 'Outras oficinas recebe os aplicar (incl. rascunhos)');
+
+console.log('OK: meses, padrões de janeiro, e-mail, cartazes, corte dez/2026, seções recolhíveis e só aplicar na área');
