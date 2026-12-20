@@ -10,7 +10,7 @@ const ctx = {};
 vm.runInNewContext(src.slice(ini, fim) + '\nthis.sessoesDaOficina=sessoesDaOficina;this.sincronizarSessoes=sincronizarSessoes;', ctx);
 const norm = x => JSON.parse(JSON.stringify(x));
 const sessoesDaOficina = (i, h) => norm(ctx.sessoesDaOficina(i, h));
-const sincronizarSessoes = (a, i, h, o) => norm(ctx.sincronizarSessoes(a, i, h, o));
+const sincronizarSessoes = (a, i, h, o, ids) => norm(ctx.sincronizarSessoes(a, i, h, o, ids));
 
 const HOJE = '2026-12-20';
 const base = {
@@ -117,6 +117,38 @@ assert.equal(r.mudou, false, 'idempotente também no mapa de oficinas');
 r = sincronizarSessoes([], [{ ...base, capa: 'data:image/jpeg;base64,' + 'a'.repeat(130000), idade: '', classif: 'Livre' }], HOJE);
 assert.equal(r.oficinas.of1.capa, '');
 assert.equal(r.oficinas.of1.faixa, 'Livre');
+
+// tema manual com sufixo de faixa etária é adotado (caso real de janeiro)
+const manualSufixo = { id: 'm9', data: '2027-01-05', inicio: '16:00', fim: '18:00', tema: 'Kit de cartões postais (a partir de 14 anos)', vagas: '' };
+r = sincronizarSessoes([manualSufixo], [base], HOJE);
+assert.equal(r.adotou, 1, 'manual com sufixo de faixa etária adotada');
+assert.equal(r.sessoes.find(s => s.data === '2027-01-05' && s.inicio === '16:00').id, 'm9');
+
+// duplicada exata ao lado da já vinculada sai; id com inscrição é preservado
+const vinculadas = sincronizarSessoes([], [base], HOJE).sessoes;
+r = sincronizarSessoes([...vinculadas, manualSufixo], [base], HOJE, sincronizarSessoes([], [base], HOJE).oficinas);
+assert.equal(r.duplicadas, 1, 'duplicada manual removida');
+assert.equal(r.sessoes.length, 4);
+assert.ok(!r.sessoes.some(s => s.id === 'm9'), 'sem inscrição, fica o id automático');
+r = sincronizarSessoes([...vinculadas, manualSufixo], [base], HOJE, {}, ['m9']);
+assert.equal(r.duplicadas, 1);
+assert.ok(r.sessoes.some(s => s.id === 'm9' && s.ideiaId === 'of1'), 'id manual com inscrição passa para a vinculada');
+assert.equal(r.sessoes.length, 4, 'sem duplicar a opção de horário');
+// manual em data extra (fora das desejadas) não é removida
+r = sincronizarSessoes([...vinculadas, { ...manualSufixo, id: 'm10', data: '2027-01-06' }], [base], HOJE);
+assert.equal(r.duplicadas, 0);
+assert.ok(r.sessoes.some(s => s.id === 'm10' && !s.ideiaId), 'manual em outra data preservada');
+
+// sinopse: fallback para apresentação/descrição quando o campo Sinopse está vazio
+r = sincronizarSessoes([], [{ ...base, sinopse: '', apres: '  Postais   com carimbos\ne mensagens. ' }], HOJE);
+assert.equal(r.oficinas.of1.sinopse, 'Postais com carimbos e mensagens.', 'sinopse vem da apresentação');
+r = sincronizarSessoes([], [{ ...base, sinopse: '', apres: '', desc: 'Descrição da oficina.' }], HOJE);
+assert.equal(r.oficinas.of1.sinopse, 'Descrição da oficina.', 'sinopse vem da descrição');
+// mapa mudou (sinopse nova) mesmo sem mudar sessão: regrava
+const soMapa = sincronizarSessoes(vinculadas, [{ ...base, apres: 'Nova apresentação.' }], HOJE,
+  { of1: { titulo: base.titulo, capa: '', sinopse: '', faixa: '', local: '' } });
+assert.equal(soMapa.mudou, true, 'diferença só no mapa também grava');
+assert.equal(soMapa.oficinas.of1.sinopse, 'Nova apresentação.');
 
 // selo de sessão automática visível e repintura após sincronizar
 assert.match(src, /insauto/, 'selo de sessão automática na configuração');

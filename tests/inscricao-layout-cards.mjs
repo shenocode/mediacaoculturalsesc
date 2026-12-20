@@ -37,6 +37,28 @@ const bingo = grupos.find(g => g.titulo === 'Bingo');
 assert.equal(bingo.sessoes.length, 2, 'manuais com mesmo tema agrupam (caixa-insensível)');
 assert.equal(grupos[0].ideiaId, 'a', 'ordenado pela primeira data');
 
+// manual antiga com sufixo de faixa etária cai no card da oficina, sem duplicar horário
+const comDuplicada = agrupar([
+  ...sessoes,
+  { id: 'm9', data: '2027-01-05', inicio: '16:00', fim: '18:00', tema: 'Kit de cartões postais (a partir de 14 anos)', vagas: null, usadas: 2 },
+  { id: 'm10', data: '2027-01-06', inicio: '16:00', fim: '18:00', tema: 'Kit de cartões postais (a partir de 14 anos)', vagas: null, usadas: 0 }
+], oficinas);
+assert.equal(comDuplicada.length, 3, 'manual de mesmo tema-base não abre card duplicado');
+const kitDup = comDuplicada.find(g => g.ideiaId === 'a');
+assert.equal(kitDup.capa, 'https://exemplo.test/a.jpg', 'card fundido mantém foto');
+assert.equal(kitDup.sinopse, 'Postais com carimbos.', 'card fundido mantém sinopse');
+const slot = kitDup.sessoes.filter(s => s.data === '2027-01-05' && s.inicio === '16:00');
+assert.equal(slot.length, 1, 'mesmo dia+início aparece uma vez só');
+assert.equal(slot[0].id, 'of-a-2027-01-05-1600', 'fica a sessão vinculada');
+assert.equal(slot[0].usadas, 5, 'usadas somadas (3 + 2) para não subestimar vagas');
+assert.ok(kitDup.sessoes.some(s => s.id === 'm10'), 'manual em data extra entra no mesmo card');
+// manual só com sufixo, sem oficina correspondente: título limpo e faixa extraída
+const soManual = agrupar([
+  { id: 'm11', data: '2027-01-09', inicio: '10:00', fim: '12:00', tema: 'Balões fileteados (livre/família)', vagas: null, usadas: 0 }
+], {});
+assert.equal(soManual[0].titulo, 'Balões fileteados');
+assert.equal(soManual[0].faixa, 'Livre/família');
+
 // sem mapa (RPC antiga): agrupa pelo tema, sem quebrar
 const semMapa = agrupar(sessoes.map(({ ideiaId, ...resto }) => resto), {});
 assert.equal(semMapa.find(g => g.titulo === 'Kit de cartões').sessoes.length, 3);
@@ -47,7 +69,7 @@ for (const marca of ['inscards', 'data-insact=abrir-card', 'data-insact=ver-dia'
   assert.ok(src.includes(marca), 'layout contém ' + marca);
 }
 assert.ok(src.indexOf('cardsHTML(PUB') < src.indexOf('id=ins-dados'), 'cards antes dos dados pessoais');
-assert.match(index, /inscricao\.js\?v=11/, 'bump de versão do inscricao.js');
+assert.match(index, /inscricao\.js\?v=12/, 'bump de versão do inscricao.js');
 assert.match(index, /\['inscPrevia','Precisa de inscrição prévia','check'\]/, 'caixinha no formulário da oficina');
 
 console.log('OK: agrupamento em cards, mapa de oficinas, manual genérica e handlers do layout');
