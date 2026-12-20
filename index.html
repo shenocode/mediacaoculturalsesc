@@ -1,4 +1,75 @@
-<!DOCTYPE html><html lang="pt-BR"><head><script>if(new URLSearchParams(location.search).has("visita"))document.documentElement.classList.add("sovis");if(new URLSearchParams(location.search).has("inscricao"))document.documentElement.classList.add("soins")</script><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Painel de Mediação Cultural</title>
+<!DOCTYPE html><html lang="pt-BR"><head><script>if(new URLSearchParams(location.search).has("visita"))document.documentElement.classList.add("sovis");if(new URLSearchParams(location.search).has("inscricao"))document.documentElement.classList.add("soins")</script><meta charset="utf-8"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0"><meta name="painel-build" content="202612201800"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Painel de Mediação Cultural</title>
+<script>
+/* protecao-cache:inicio */
+// Decisão pura (testável): o que fazer quando o servidor tem outro build.
+function painelDecidirAtualizacao(o){
+  o=o||{};
+  if(!o.servidor||!o.atual||String(o.servidor)===String(o.atual))return 'nada';
+  if(String(o.tentou||'')===String(o.servidor))return 'avisar'; // trava anti-loop
+  if(o.sujo)return 'avisar'; // edição aberta/não salva: nunca recarregar sozinho
+  if((o.idadeMs||0)>15000)return 'avisar'; // página já em uso: só avisar
+  return 'recarregar';
+}
+function painelUrlAtualizada(href,versao){
+  try{const u=new URL(href);u.searchParams.set('__v',String(versao));return u.toString()}
+  catch(e){return href}
+}
+/* protecao-cache:fim */
+(function(){
+  var meta=document.querySelector('meta[name="painel-build"]');
+  var atual=meta?meta.getAttribute('content'):'';
+  if(!atual||!window.fetch)return;
+  var inicio=Date.now();
+  function sujo(){
+    try{
+      if(typeof window.typing==='function'&&window.typing(document))return true;
+      var a=document.activeElement;
+      if(a&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||a.isContentEditable))return true;
+      if(document.querySelector('dialog[open]'))return true;
+    }catch(e){}
+    return false;
+  }
+  function avisar(servidor){
+    if(document.getElementById('painel-atualizar'))return;
+    var d=document.createElement('div');
+    d.id='painel-atualizar';
+    d.setAttribute('role','alert');
+    d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#2d2e5f;color:#fff;border:3px solid #ebb819;border-radius:14px;padding:12px 14px;font:700 14px Nunito,system-ui,sans-serif;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.35)';
+    d.innerHTML='<span>Tem uma versão nova do painel. Salve o que estiver editando e atualize.</span>';
+    var b=document.createElement('button');
+    b.type='button';b.textContent='Atualizar agora';
+    b.style.cssText='background:#ebb819;color:#2d2e5f;border:0;border-radius:999px;padding:8px 16px;font:800 14px Nunito,system-ui,sans-serif;cursor:pointer';
+    b.onclick=function(){location.replace(painelUrlAtualizada(location.href,servidor))};
+    d.appendChild(b);
+    (document.body||document.documentElement).appendChild(d);
+  }
+  function verificar(){
+    fetch(location.pathname+'?__vcheck='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-8191'}})
+      .then(function(r){return (r.ok||r.status===206)?r.text():''})
+      .then(function(t){
+        var m=/name="painel-build" content="([^"]+)"/.exec(t||'');
+        var servidor=m?m[1]:'';
+        var tentou='';
+        try{tentou=sessionStorage.getItem('painel-build-reload')||''}catch(e){}
+        var acao=painelDecidirAtualizacao({atual:atual,servidor:servidor,tentou:tentou,sujo:sujo(),idadeMs:Date.now()-inicio});
+        if(acao==='recarregar'){
+          try{sessionStorage.setItem('painel-build-reload',String(servidor))}catch(e){}
+          location.replace(painelUrlAtualizada(location.href,servidor));
+        }else if(acao==='avisar'){
+          avisar(servidor);
+        }else{
+          try{
+            var u=new URL(location.href);
+            if(u.searchParams.has('__v')){u.searchParams.delete('__v');history.replaceState(null,'',u.toString())}
+          }catch(e){}
+        }
+      })
+      .catch(function(){});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',verificar);
+  else verificar();
+})();
+</script>
 <link href="https://fonts.googleapis.com/css2?family=Bevan&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--navy:#2d2e5f;--red:#c4301b;--yel:#ebb819;--bg:#faf6ec;--card:#fff;--ink:#23243f;--mut:#6b6c85;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
