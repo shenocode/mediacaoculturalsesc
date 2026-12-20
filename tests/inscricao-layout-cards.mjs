@@ -69,7 +69,7 @@ for (const marca of ['inscards', 'data-insact=abrir-card', 'data-insact=ver-dia'
   assert.ok(src.includes(marca), 'layout contém ' + marca);
 }
 assert.ok(src.indexOf('cardsHTML(PUB') < src.indexOf('id=ins-dados'), 'cards antes dos dados pessoais');
-assert.match(index, /inscricao\.js\?v=12/, 'bump de versão do inscricao.js');
+assert.match(index, /inscricao\.js\?v=13/, 'bump de versão do inscricao.js');
 assert.match(index, /\['inscPrevia','Precisa de inscrição prévia','check'\]/, 'caixinha no formulário da oficina');
 
 console.log('OK: agrupamento em cards, mapa de oficinas, manual genérica e handlers do layout');
