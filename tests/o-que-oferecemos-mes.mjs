@@ -8,7 +8,7 @@ const fim = index.indexOf('/* o-que-oferecemos-mes:fim */');
 assert.ok(ini >= 0 && fim > ini, 'bloco puro presente');
 const ctx = {};
 vm.runInNewContext(index.slice(ini, fim) +
-  '\nthis.ooMesesOficinas=ooMesesOficinas;this.ooEmailMes=ooEmailMes;this.ooCartazesMes=ooCartazesMes;this.MES_INICIAL=MES_INICIAL;this.ooMesVisivel=ooMesVisivel;', ctx);
+  '\nthis.ooMesesOficinas=ooMesesOficinas;this.ooEmailMes=ooEmailMes;this.ooCartazesMes=ooCartazesMes;this.MES_INICIAL=MES_INICIAL;this.ooMesVisivel=ooMesVisivel;this.ooAplicarOverrides=ooAplicarOverrides;this.ooChaveOverride=ooChaveOverride;', ctx);
 const norm = x => JSON.parse(JSON.stringify(x));
 const mesesDe = lista => norm(ctx.ooMesesOficinas(lista));
 
@@ -137,4 +137,48 @@ assert.ok(index.includes('const papelSel=part?'), 'seletor completo só p/ regis
 assert.ok(index.includes("if(s=='Rascunho'||s=='Nova'||s=='Em análise')return 'zz2'"), 'rascunho de aplicar no grupo visível');
 assert.ok(index.includes("put('#l-ofp',apl.filter"), 'Outras oficinas recebe os aplicar (incl. rascunhos)');
 
-console.log('OK: meses, padrões de janeiro, e-mail, cartazes, corte dez/2026, seções recolhíveis e só aplicar na área');
+
+// janeiro NÃO mexe: grade manual aprovada (PR #105), sem overrides nem migração
+assert.ok(index.includes('g.faixas.map(peBand)'), 'janeiro exibe a grade manual salva');
+assert.ok(index.includes("data-peedit>Editar grade"), 'janeiro mantém o Editar grade manual');
+assert.ok(index.includes('Grade de janeiro aprovada'), 'editor de janeiro é o manual');
+assert.ok(!index.includes('ooOverridesDoLegado'), 'sem migração de textos de janeiro');
+assert.ok(!index.includes('peOverridesEfetivos'), 'sem overrides derivados em janeiro');
+assert.ok(index.includes("return m&&!m.manual?ooMesEfetivo(m,peGradeData()):m"), 'e-mail/cartazes: override só fora de janeiro');
+assert.ok(index.includes('function peFaixasEfetivas(){return peGradeData().faixas}'), 'PDF usa a grade manual de janeiro');
+
+// fevereiro em diante: automático + edição como exceção
+assert.ok(index.includes("m.chave>='2027-02'"), 'botão de editar tabelas só de fevereiro em diante');
+assert.ok(index.includes('data-oo-edit='), 'editar acessível nos meses automáticos');
+const fevOficinas = [
+  { id: 'fev1', papel: 'aplicar', status: 'Aprovada', titulo: 'Oficina de fevereiro', dias: ['2027-02-02', '2027-02-04', '2027-02-09', '2027-02-11'], hora: '16:00', fim: '18:00', idade: 'Livre', sinopse: 'Sinopse do cadastro.' },
+  { id: 'fev2', papel: 'aplicar', status: 'Aprovada', titulo: 'Outra de fevereiro', dias: ['2027-02-02', '2027-02-04', '2027-02-09', '2027-02-11'], hora: '19:00', fim: '21:00', sinopse: 'Outra sinopse.' }
+];
+const fevMes = mesesDe(fevOficinas)[0];
+assert.equal(fevMes.chave, '2027-02');
+assert.deepEqual(fevMes.padroes.map(p => p.rotulo), ['Terças e quintas'], 'fevereiro automático por padrão de dias');
+const chaveFev = ctx.ooChaveOverride('2027-02', fevMes.padroes[0].chave, 'fev1');
+assert.equal(chaveFev, '2027-02|sem:2,4|fev1', 'chave mês|padrão|id');
+const fevOv = norm(ctx.ooAplicarOverrides(fevMes, { [chaveFev]: { sinopse: 'Texto editado pela supervisão.' } }));
+assert.equal(fevOv.padroes[0].oficinas[0].sinopse, 'Texto editado pela supervisão.', 'override de fevereiro vence');
+assert.equal(fevOv.padroes[0].oficinas[0].titulo, 'Oficina de fevereiro', 'campo não editado segue automático');
+assert.equal(fevOv.padroes[0].oficinas[1].sinopse, 'Outra sinopse.', 'outra oficina intacta');
+assert.equal(fevOv.oficinas.find(o => o.id === 'fev1').sinopse, 'Texto editado pela supervisão.', 'e-mail/cartazes coerentes com a tabela');
+const fevSemOv = norm(ctx.ooAplicarOverrides(fevMes, {}));
+assert.equal(fevSemOv.padroes[0].oficinas[0].sinopse, 'Sinopse do cadastro.', 'voltar ao automático desfaz a exceção');
+// oficina nova aprovada em fevereiro aparece sozinha; quem sai de aprovada some
+const fevNova = mesesDe([...fevOficinas, { id: 'fev3', papel: 'aplicar', status: 'Aprovada', titulo: 'Nova de fevereiro', dias: ['2027-02-16', '2027-02-18'], hora: '14:00', fim: '15:30', sinopse: 'Recém-aprovada.' }])[0];
+assert.ok(fevNova.padroes[0].oficinas.some(o => o.id === 'fev3'), 'oficina nova entra na tabela de fevereiro sozinha');
+const fevSem = mesesDe(fevOficinas.map(o => o.id === 'fev1' ? { ...o, status: 'Em análise' } : o))[0];
+assert.ok(!fevSem.oficinas.some(o => o.id === 'fev1'), 'saiu de aprovada, some da tabela de fevereiro');
+// salvamento sem colisão: janeiro preserva overrides de fev+ e vice-versa
+assert.ok(index.includes('{overrides:g.overrides}:{}'), 'salvar janeiro preserva exceções de fev+');
+assert.ok(index.includes('doc={...g.bruto,overrides'), 'salvar fev+ preserva a grade de janeiro');
+assert.ok(index.includes("k.startsWith(chave+'|')"), 'salvar fev+ substitui só as exceções do mês');
+// edição como exceção na interface (fev+)
+for (const marca of ['data-override=', 'data-ov-clear', 'Voltar ao automático',
+  'se atualizam sozinhas a partir das oficinas aprovadas', 'ooMesEfetivo', 'ooMesEdit', 'peFaixasEfetivas']) {
+  assert.ok(index.includes(marca), 'edição/exceção contém ' + marca);
+}
+
+console.log('OK: meses, padrões de janeiro, e-mail, cartazes, corte dez/2026, seções recolhíveis e só aplicar na área, janeiro manual preservado, fevereiro automático com overrides');
