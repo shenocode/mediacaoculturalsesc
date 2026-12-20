@@ -8,7 +8,7 @@ const fim = index.indexOf('/* o-que-oferecemos-mes:fim */');
 assert.ok(ini >= 0 && fim > ini, 'bloco puro presente');
 const ctx = {};
 vm.runInNewContext(index.slice(ini, fim) +
-  '\nthis.ooMesesOficinas=ooMesesOficinas;this.ooEmailMes=ooEmailMes;this.ooCartazesMes=ooCartazesMes;this.MES_INICIAL=MES_INICIAL;this.ooMesVisivel=ooMesVisivel;this.ooAplicarOverrides=ooAplicarOverrides;this.ooChaveOverride=ooChaveOverride;', ctx);
+  '\nthis.ooMesesOficinas=ooMesesOficinas;this.ooEmailMes=ooEmailMes;this.ooCartazesMes=ooCartazesMes;this.MES_INICIAL=MES_INICIAL;this.ooMesVisivel=ooMesVisivel;this.ooAplicarOverrides=ooAplicarOverrides;this.ooChaveOverride=ooChaveOverride;this.ooTabelasOcultas=ooTabelasOcultas;this.ooAlternarTabelas=ooAlternarTabelas;', ctx);
 const norm = x => JSON.parse(JSON.stringify(x));
 const mesesDe = lista => norm(ctx.ooMesesOficinas(lista));
 
@@ -221,6 +221,9 @@ for (const trecho of ['cz-kicker', 'cz-sub', 'cz-dias', 'cz-datas', 'cz-hora', '
   'Inscrição gratuita', 'Espaço educativo da exposição · Sesc Piracicaba']) {
   assert.ok(folhasJan.includes(trecho), 'cartaz contém ' + trecho);
 }
+// QR fixo da inscrição já vem embutido (data URI) no rodapé de cada folha, sem espaço reservado
+assert.ok((folhasJan.match(/src="data:image\/png;base64,[A-Za-z0-9+/=]{1000,}"/g) || []).length >= 2, 'QR padrão embutido no rodapé das folhas');
+assert.ok(!folhasJan.includes('QR<br>inscrição'), 'sem placeholder de QR');
 // muitas oficinas degradam para folhas adicionais de 4 cards, sem apertar
 const dadosJan = ctx.ooCartazesMes(jan);
 const muitas = { ...dadosJan, oficinas: Array.from({ length: 9 }, (_, k) => ({ ...dadosJan.oficinas[k % 6], id: 'm' + k })) };
@@ -229,4 +232,34 @@ const cssCz = ctxCz.ooCartazCSS();
 assert.ok(cssCz.includes('@page{size:A4 portrait') && cssCz.includes('.bar{display:none}'), 'PDF A4 retrato sem barra de instruções');
 assert.ok(cssCz.includes('grid-template-columns:1fr 1fr'), 'cards em grade de 2 colunas');
 
-console.log('OK: meses, padrões de janeiro, e-mail, cartazes, corte dez/2026, seções recolhíveis e só aplicar na área, janeiro manual preservado, fevereiro automático com overrides, cartazes em cards por oficina');
+// ocultar/mostrar tabelas por mês: só exibição, sem apagar grade nem cards
+assert.equal(ctx.ooTabelasOcultas({}, '2027-01'), false, 'tabelas visíveis por padrão');
+assert.equal(ctx.ooTabelasOcultas({ '2027-01': true }, '2027-01'), true, 'janeiro oculto quando marcado');
+assert.equal(ctx.ooTabelasOcultas({ '2027-01': true }, '2027-02'), false, 'ocultar é por mês');
+assert.equal(ctx.ooTabelasOcultas(null, '2027-01'), false, 'sem estado salvo, visível');
+const ocultas1 = norm(ctx.ooAlternarTabelas({}, '2027-01'));
+assert.deepEqual(ocultas1, { '2027-01': true }, 'ocultar grava a preferência do mês');
+assert.deepEqual(norm(ctx.ooAlternarTabelas(ocultas1, '2027-01')), {}, 'mostrar desfaz a preferência');
+assert.deepEqual(norm(ctx.ooAlternarTabelas(ocultas1, '2027-02')), { '2027-01': true, '2027-02': true },
+  'ocultar outro mês não mexe no anterior');
+for (const marca of ['data-oo-tabelas=', "'Mostrar tabelas':'Ocultar tabelas'", 'ooAlternarTabelasMes',
+  'tabelasOcultas', 'aria-pressed="${ocultas?']) {
+  assert.ok(index.includes(marca), 'ocultar tabelas contém ' + marca);
+}
+// botão no cabeçalho do mês, junto de gerar/editar e fora do corpo recolhível
+assert.ok(index.indexOf('data-oo-tabelas', hd) > index.indexOf('data-oo-email', hd), 'botão junto das ações do mês');
+assert.ok(index.indexOf('data-oo-tabelas', hd) < index.indexOf('oo-mes-corpo', hd), 'botão acessível com a seção recolhida');
+// com tabelas ocultas somem só as tabelas; cards continuam no corpo do mês
+assert.ok(index.includes("${ocultas?'':`<div class=pe-offers>${tabelas}</div>`}"), 'tabelas somem quando ocultas');
+const trechoMes = index.slice(hd, index.indexOf('function peGradeView', hd));
+assert.ok(trechoMes.indexOf('Oficinas aprovadas de') > trechoMes.indexOf('pe-offers'), 'cards fora do bloco de tabelas');
+assert.ok(!/ocultas\?[^:]*Oficinas aprovadas/.test(trechoMes), 'cards não dependem das tabelas');
+// persistência sem colisão: preferência não apaga grade de janeiro nem overrides
+assert.ok(index.includes('doc={...g.bruto,tabelasOcultas,grade:PE_GRADE'), 'alternar preserva o documento inteiro');
+assert.ok(index.includes('{tabelasOcultas:g.tabelasOcultas}:{}'), 'salvar janeiro preserva a preferência');
+assert.ok(index.includes('tabelasOcultas:g.tabelasOcultas&&typeof g.tabelasOcultas'), 'estado lido de config/programa');
+// e-mail, cartazes e PDF não são afetados pela ocultação
+assert.ok(!/function ooMesPorChave[\s\S]{0,200}tabelasOcultas/.test(index), 'e-mail/cartazes ignoram a ocultação');
+assert.ok(!/function peFaixasEfetivas[\s\S]{0,120}tabelasOcultas/.test(index), 'PDF ignora a ocultação');
+
+console.log('OK: meses, padrões de janeiro, e-mail, cartazes, corte dez/2026, seções recolhíveis e só aplicar na área, janeiro manual preservado, fevereiro automático com overrides, cartazes em cards por oficina, ocultar tabelas por mês');
