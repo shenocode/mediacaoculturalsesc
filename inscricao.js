@@ -147,9 +147,27 @@
     return out;
   }
 
+  /* A capa cadastrada por upload é um data URI (miniatura de 640px do
+     painel). Foto detalhada passa fácil de 120 mil caracteres em base64 e
+     era omitida do mapa — card público sem foto. A sincronização gera uma
+     miniatura menor antes de gravar (prepararCapas); este limite é só a
+     rede de segurança, igual ao da RPC inscricao_publica. */
+  var CAPA_LIMITE = 120000;
+  function capaPrecisaMiniatura(capa) {
+    capa = String(capa || '').trim();
+    return capa.indexOf('data:image/') === 0 && capa.length > CAPA_LIMITE;
+  }
+  /* Degraus de compressão até caber no limite: largura máxima × qualidade. */
+  function planoMiniatura() {
+    return [
+      { max: 640, qualidade: 0.72 }, { max: 520, qualidade: 0.68 },
+      { max: 420, qualidade: 0.62 }, { max: 340, qualidade: 0.58 },
+      { max: 260, qualidade: 0.52 }
+    ];
+  }
   function metaOficina(i) {
     var capa = String((i && i.capa) || '').trim();
-    if (capa.indexOf('data:') === 0 && capa.length > 120000) capa = '';
+    if (capaPrecisaMiniatura(capa)) capa = '';
     if (capa && !/^(https?:\/\/|data:image\/)/.test(capa)) capa = '';
     var faixa = String((i && i.idade) || '').trim();
     if (!faixa && i && i.classif && i.classif !== 'Não informado') faixa = String(i.classif).trim();
@@ -359,8 +377,8 @@
         var livres = g.sessoes.filter(function (x) { return !lotado(x); }).length;
         var selo = livres ? g.dias.length + (g.dias.length === 1 ? ' data' : ' datas') : 'Esgotado';
         var foto = /^(https?:\/\/|data:image\/)/.test(g.capa || '')
-          ? '<img class=inscard-foto src="' + esc(g.capa) + '" alt="" loading=lazy>'
-          : '<span class=inscard-foto inscard-semfoto aria-hidden=true>' + esc((g.titulo || 'O').slice(0, 1).toUpperCase()) + '</span>';
+          ? '<img class=inscard-foto src="' + esc(g.capa) + '" alt="" loading=lazy data-letra="' + esc((g.titulo || 'O').slice(0, 1).toUpperCase()) + '">'
+          : '<span class="inscard-foto inscard-semfoto" aria-hidden=true>' + esc((g.titulo || 'O').slice(0, 1).toUpperCase()) + '</span>';
         var painelId = 'inscard-painel-' + gi;
         return '<article class=inscard data-inscard="' + esc(g.chave) + '">' +
           '<button type=button class=inscard-topo data-insact=abrir-card aria-expanded=false aria-controls="' + painelId + '">' + foto +
@@ -805,6 +823,46 @@
     return out;
   }
 
+  var miniaturas = {}; /* cache por tamanho+início do data URI, evita refazer a cada abertura */
+  function miniaturaCapa(dataUri) {
+    var chave = dataUri.length + ':' + dataUri.slice(0, 64) + ':' + dataUri.slice(-32);
+    if (miniaturas[chave]) return miniaturas[chave];
+    miniaturas[chave] = new Promise(function (resolve) {
+      var img = new Image();
+      img.onerror = function () { resolve(''); };
+      img.onload = function () {
+        try {
+          var passos = planoMiniatura(), menor = '';
+          for (var k = 0; k < passos.length; k++) {
+            var r = Math.min(1, passos[k].max / Math.max(img.naturalWidth, img.naturalHeight, 1));
+            var c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.naturalWidth * r));
+            c.height = Math.max(1, Math.round(img.naturalHeight * r));
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            menor = c.toDataURL('image/jpeg', passos[k].qualidade);
+            if (menor.length <= CAPA_LIMITE) break;
+          }
+          resolve(menor.length <= CAPA_LIMITE ? menor : '');
+        } catch (e) { resolve(''); }
+      };
+      img.src = dataUri;
+    });
+    return miniaturas[chave];
+  }
+  /* Troca capa data URI grande pela miniatura só na cópia usada para o mapa
+     público; o cadastro da oficina não é alterado. URL externa fica como está. */
+  async function prepararCapas(lista) {
+    var out = [];
+    for (var k = 0; k < (lista || []).length; k++) {
+      var i = lista[k];
+      if (i && capaPrecisaMiniatura(i.capa)) {
+        var mini = await miniaturaCapa(String(i.capa).trim());
+        out.push(mini ? Object.assign({}, i, { capa: mini }) : i);
+      } else out.push(i);
+    }
+    return out;
+  }
+
   var sincronizando = false;
   async function sincronizar(ideias, opts) {
     opts = opts || {};
@@ -818,7 +876,7 @@
     var idsComInscricao = (API.lista ? API.lista() : [])
       .filter(function (i) { return i && i.sessao && i.status !== 'cancelada'; })
       .map(function (i) { return i.sessao; });
-    var r = sincronizarSessoes(cfg.sessoes || [], lista || [], hoje, cfg.oficinas || {}, idsComInscricao, cfg.removidas || []);
+    var r = sincronizarSessoes(cfg.sessoes || [], await prepararCapas(lista || []), hoje, cfg.oficinas || {}, idsComInscricao, cfg.removidas || []);
     if (!r.mudou) return r;
     var banco = db();
     if (!banco) return r;
@@ -1399,6 +1457,15 @@
     s.textContent = '.insmesfiltro{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0 0 10px}.insmesfiltro .chk{gap:6px}.insremovidas{border:2px dashed #c9b98a;border-radius:12px;padding:10px;margin:0 0 10px}.insremovida{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}.insremovida .btn{margin:0;padding:4px 10px;font-size:13px}.inspassou{background:#d8d5c9;color:#55566e}.insess[data-passou]{opacity:.65}.insauto{grid-column:1/-1;justify-self:start;background:#ebb819;color:#2d2e5f;font:800 12px Nunito,sans-serif;border-radius:999px;padding:3px 10px}.inscards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:10px 0}.inscard{border:2px solid #2d2e5f;border-radius:12px;background:#fff;overflow:hidden;box-shadow:3px 3px 0 #2d2e5f}.inscard.aberto{grid-column:1/-1}.inscard.tem-sel{outline:3px solid #ebb819;outline-offset:-3px}.inscard-topo{display:flex;flex-direction:column;gap:2px;width:100%;padding:0 0 8px;background:none;border:0;cursor:pointer;text-align:left;font:inherit;color:inherit}.inscard-foto{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#f3efe2}.inscard-semfoto{display:flex;align-items:center;justify-content:center;background:#2d2e5f;color:#ebb819;font:400 2.2rem Bevan,Georgia,serif}.inscard-tit{font-weight:800;color:#2d2e5f;line-height:1.2;padding:6px 8px 0}.inscard-faixa{font-size:12.5px;color:#6b6c85;padding:0 8px}.inscard-selo{align-self:flex-start;margin:4px 8px 0;background:#ebb819;color:#2d2e5f;font:800 11.5px Nunito,sans-serif;border-radius:999px;padding:2px 8px}.inscard-selo.esgotado{background:#c4301b;color:#fff}.inscard-sel{align-self:flex-start;margin:4px 8px 0;background:#2e7d32;color:#fff;font:800 11.5px Nunito,sans-serif;border-radius:999px;padding:2px 8px}.inscard-painel{padding:0 12px 12px;border-top:1.5px dashed #ead9a4}.inscard-sinopse{margin:10px 0 4px;line-height:1.45}.insdias{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.insdia{border:2px solid #2d2e5f;background:#fff;color:#2d2e5f;border-radius:999px;padding:7px 12px;font:800 13.5px Nunito,sans-serif;cursor:pointer}.insdia[aria-pressed=true]{background:#2d2e5f;color:#ebb819}.insdia:disabled{opacity:.45;cursor:default;text-decoration:line-through}.inschiprow{display:flex;flex-wrap:wrap;gap:8px}.inshora{display:inline-flex;align-items:center;gap:7px;border:2px solid #2d2e5f;border-radius:10px;padding:8px 10px;background:#fffdf8;cursor:pointer;font-weight:800;color:#2d2e5f}.inshora input{width:20px;height:20px;margin:0;accent-color:#c4301b;flex:none}.inshora small{display:block;font-weight:700;color:#6b6c85}.inshora:has(input:checked){background:#ebb819}.inshora.cheia{opacity:.55;cursor:default}.insbarra{position:sticky;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#2d2e5f;color:#fff;border-radius:12px;padding:10px 12px;margin:12px 0 4px;box-shadow:0 -2px 10px rgba(45,46,95,.25)}.insbarra .btn{margin:0;flex:none}@media(max-width:420px){.inscards{grid-template-columns:1fr 1fr}}.insvarias fieldset{min-width:0;margin:8px 0;border:0;padding:4px 0 12px}.insvarias legend{font-weight:800;padding:0 0 4px}.insvarias .chk{min-height:48px;gap:10px}.insvarias input{width:22px;height:22px;flex:none;margin:0;accent-color:#2d2e5f}.insvarias input:disabled+span{opacity:.6}#ins-erro{color:#a62825}.ins-confirmadas li{margin-bottom:12px}.insban{width:100%;max-height:240px;object-fit:cover;border-radius:12px;display:block;margin:0 0 12px}.inscomp{width:100%;max-width:420px;border:2px solid #2d2e5f;border-radius:12px;display:block;margin:8px 0}.insblk{grid-column:1/-1}.insduo{grid-column:1/-1;display:grid;grid-template-columns:1fr 120px auto;gap:8px;align-items:end;margin:0 0 8px}.inshor{grid-column:1/-1;display:flex;flex-direction:column;gap:8px}.inshor .chk{background:#fff;border:2px solid #2d2e5f;border-radius:10px;padding:8px 10px}.insfoot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding-top:12px;border-top:1.5px solid #ead9a4}.insfoot .chk{flex:1 1 240px;align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}.insfoot .chk input[type=checkbox],#ins-menor .chk input[type=checkbox]{width:22px;height:22px;min-width:22px;margin:1px 0 0;padding:0;flex:none;accent-color:#2d2e5f;cursor:pointer}#ins-menor .chk{align-items:flex-start;gap:10px;font-size:15px;line-height:1.35}#ins-menor{grid-column:1/-1;background:#fff8e1;border-radius:10px;padding:10px}#ins-menor[hidden],#ins-lgpd[hidden]{display:none!important}.insess{display:grid;grid-template-columns:150px 120px 120px minmax(140px,1fr) 110px auto;gap:8px;align-items:end;margin:0 0 8px}.insperg{display:grid;grid-template-columns:minmax(160px,1fr) 160px auto;gap:8px;align-items:end;margin:0 0 8px;padding-bottom:8px;border-bottom:1px dashed #ead9a4}.insperg [data-ops]{grid-column:1/-1}.insadd{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:0 0 10px}.insw{overflow:auto}.inst{border-collapse:collapse;width:100%;min-width:720px;font-size:13px}.inst th,.inst td{border-bottom:1px solid #e2dcc8;padding:6px 8px;text-align:left;vertical-align:top}.inst th{color:#2d2e5f}.inst tr.off{opacity:.55}.inst .btn{margin:0 0 4px;padding:6px 8px;font-size:12px}html.soins nav,html.soins #authbtn,html.soins .vsel{display:none!important}html.soins [data-hhome]{cursor:default}@media(max-width:700px){.insduo,.insess{grid-template-columns:1fr 1fr}.insperg{grid-template-columns:1fr}.insfoot .btn{width:100%}}#insroot .inssecao{margin:18px 0 8px}#inscfg .insbts{display:flex;flex-wrap:wrap;gap:12px;flex:1 0 100%;align-items:center}#inscfg .insbts .btn{margin:0;align-self:center}#inscfg .insblk>p:last-child .btn{margin:0}.insmes{border:2px solid #2d2e5f;border-radius:12px;background:#fffdf8;margin:0 0 10px}.insmes-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;background:#f4ead0;border-radius:10px}.insmes[data-open] .insmes-bar{border-radius:10px 10px 0 0}.insmes-seta{width:36px;height:36px;flex:none;border:0;border-radius:8px;background:transparent;color:#2d2e5f;font:800 18px Nunito,sans-serif;cursor:pointer;padding:0}.insmes-seta::before{content:"▸"}.insmes[data-open] .insmes-seta::before{content:"▾"}.insmes-tog,.insmes-tit{flex:1;min-width:160px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:none;border:0;padding:4px 2px;margin:0;cursor:pointer;text-align:left;color:#2d2e5f;font:800 16px Nunito,sans-serif}.insmes-tit{cursor:default}.insmes-nome{font:800 16px Nunito,sans-serif;color:#2d2e5f}.insmes-qtd{font:700 13px Nunito,sans-serif;color:#6b6c85}.insmes-acts{margin-left:auto;display:flex;gap:6px;align-items:center}.insmes-acts .btn{margin:0;padding:6px 10px;font-size:13px;align-self:center}.insmes-corpo{padding:10px 10px 2px;overflow-x:auto}.insmes:not([data-open]) .insmes-corpo{display:none}.insmes-edit{margin:0;min-width:180px;flex:1}.insmes-edit input{margin:0}';
     document.head.appendChild(s);
   }
+  document.addEventListener('error', function (e) {
+    var t = e.target;
+    if (!t || t.tagName !== 'IMG' || !t.classList || !t.classList.contains('inscard-foto')) return;
+    var span = document.createElement('span');
+    span.className = 'inscard-foto inscard-semfoto';
+    span.setAttribute('aria-hidden', 'true');
+    span.textContent = t.getAttribute('data-letra') || 'O';
+    t.replaceWith(span);
+  }, true);
   document.addEventListener('click', onClick);
   document.addEventListener('submit', onSubmit);
   document.addEventListener('change', onChange);
@@ -1417,6 +1484,8 @@
     agruparOficinas: agruparOficinas,
     sessoesFuturas: sessoesFuturas,
     sessaoPassou: sessaoPassou,
-    mesVisivel: mesVisivel
+    mesVisivel: mesVisivel,
+    capaPrecisaMiniatura: capaPrecisaMiniatura,
+    planoMiniatura: planoMiniatura
   };
 })();
