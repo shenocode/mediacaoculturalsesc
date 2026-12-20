@@ -4,13 +4,15 @@ import vm from 'node:vm';
 
 const src = await readFile(new URL('../inscricao.js', import.meta.url), 'utf8');
 const index = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+const sql26 = await readFile(new URL('../supabase/sql/26_inscricao_capa_mini.sql', import.meta.url), 'utf8');
 const ini = src.indexOf('/* inscricao-automatica:inicio */');
 const fim = src.indexOf('/* inscricao-automatica:fim */');
 assert.ok(ini >= 0 && fim > ini, 'bloco puro presente');
 const ctx = {};
 vm.runInNewContext(src.slice(ini, fim) +
   '\nthis.metaOficina=metaOficina;this.capaPrecisaMiniatura=capaPrecisaMiniatura;' +
-  'this.planoMiniatura=planoMiniatura;this.CAPA_LIMITE=CAPA_LIMITE;this.sincronizarSessoes=sincronizarSessoes;', ctx);
+  'this.planoMiniatura=planoMiniatura;this.CAPA_LIMITE=CAPA_LIMITE;this.sincronizarSessoes=sincronizarSessoes;' +
+  'this.capaPublica=capaPublica;this.precisaCapaMini=precisaCapaMini;this.metaOficina=metaOficina;', ctx);
 const norm = x => JSON.parse(JSON.stringify(x));
 
 // causa: capa de upload é data URI; foto detalhada passa do limite e era omitida
@@ -44,7 +46,7 @@ assert.equal(r.oficinas.of1.capa, mini, 'miniatura da capa grande chega ao mapa 
 
 // sincronização prepara as capas antes de gravar, sem alterar o cadastro
 for (const marca of ['prepararCapas', 'miniaturaCapa', 'await prepararCapas(lista || [])',
-  'toDataURL(\'image/jpeg\'', 'Object.assign({}, i, { capa: mini })']) {
+  'toDataURL(\'image/jpeg\'', 'Object.assign({}, i, { capaMini: mini })']) {
   assert.ok(src.includes(marca), 'sincronização contém ' + marca);
 }
 
@@ -55,6 +57,32 @@ assert.ok(src.includes('class="inscard-foto inscard-semfoto"'),
 assert.ok(!src.includes('class=inscard-foto inscard-semfoto'), 'classe sem aspas removida');
 assert.ok(src.includes("classList.contains('inscard-foto')") && src.includes('data-letra'),
   'imagem que falha vira bloco com a letra inicial');
-assert.match(index, /inscricao\.js\?v=14/, 'bump de versão do inscricao.js');
+assert.match(index, /inscricao\.js\?v=15/, 'bump de versão do inscricao.js');
 
-console.log('OK: capa grande vira miniatura no mapa, URL preservada, card com img e fallback decente');
+// capaMini gravada no cadastro: foto pública sem depender da sincronização
+const miniCad = 'data:image/jpeg;base64,' + 'c'.repeat(70000);
+assert.ok(miniCad.length <= ctx.CAPA_LIMITE, 'capaMini dentro do limite');
+assert.equal(ctx.capaPublica({ capa: grande, capaMini: miniCad }), miniCad,
+  'capaMini tem prioridade sobre a capa grande');
+assert.equal(ctx.metaOficina({ titulo: 'Kit', capa: grande, capaMini: miniCad }).capa, miniCad,
+  'mapa usa a capaMini do cadastro');
+assert.equal(ctx.capaPublica({ capa: 'https://exemplo.test/foto.jpg', capaMini: '' }),
+  'https://exemplo.test/foto.jpg', 'URL externa dispensa miniatura');
+assert.equal(ctx.precisaCapaMini({ capa: grande }), true, 'capa grande sem miniatura precisa de backfill');
+assert.equal(ctx.precisaCapaMini({ capa: grande, capaMini: miniCad }), false, 'com capaMini, nada a fazer');
+assert.equal(ctx.precisaCapaMini({ capa: 'https://exemplo.test/foto.jpg' }), false, 'URL não precisa');
+const r2 = norm(ctx.sincronizarSessoes([], [{ ...base, capa: grande, capaMini: miniCad }], '2026-12-20'));
+assert.equal(r2.oficinas.of1.capa, miniCad, 'sincronização leva a capaMini ao mapa');
+// salvar/aprovar gera capaMini; backfill ao abrir oficinas/catálogo
+for (const marca of ['capaMiniPara', 'backfillCapaMini', 'INS.gerarCapaMini', 'd.capaMini=miniOf',
+  'd.capaMini=miniIsv', 'capaMini:i.capaMini']) {
+  assert.ok(index.includes(marca), 'painel contém ' + marca);
+}
+assert.ok(src.includes('gerarCapaMini: gerarCapaMini'), 'inscricao.js exporta gerarCapaMini');
+// SQL 26: RPC lê capaMini do cadastro, preservando datas passadas fora
+assert.ok(sql26.includes("ideia->>'capaMini'"), 'SQL 26 lê capaMini do cadastro');
+assert.ok(sql26.includes("path = 'ideias'"), 'SQL 26 busca a oficina no cadastro');
+assert.ok(sql26.includes('America/Sao_Paulo'), 'SQL 26 preserva a regra de datas passadas');
+assert.ok(sql26.includes('length(ideia->>\'capaMini\') <= 120000'), 'SQL 26 respeita o limite');
+
+console.log('OK: capaMini no cadastro, mapa e SQL 26; URL preservada; card com img e fallback decente');

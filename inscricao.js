@@ -165,10 +165,22 @@
       { max: 260, qualidade: 0.52 }
     ];
   }
-  function metaOficina(i) {
+  /* Foto que o público pode ver: a miniatura gravada no cadastro
+     (capaMini, gerada ao salvar/aprovar) tem prioridade; sem ela, capa
+     pequena ou URL externa. Capa grande sem miniatura continua omitida
+     até o backfill — nunca quebra o card. */
+  function capaPublica(i) {
+    var mini = String((i && i.capaMini) || '').trim();
+    if (/^data:image\//.test(mini) && mini.length <= CAPA_LIMITE) return mini;
     var capa = String((i && i.capa) || '').trim();
-    if (capaPrecisaMiniatura(capa)) capa = '';
-    if (capa && !/^(https?:\/\/|data:image\/)/.test(capa)) capa = '';
+    if (capaPrecisaMiniatura(capa)) return '';
+    return /^(https?:\/\/|data:image\/)/.test(capa) ? capa : '';
+  }
+  function precisaCapaMini(i) {
+    return !!(i && capaPrecisaMiniatura(i.capa) && !capaPublica(i));
+  }
+  function metaOficina(i) {
+    var capa = capaPublica(i);
     var faixa = String((i && i.idade) || '').trim();
     if (!faixa && i && i.classif && i.classif !== 'Não informado') faixa = String(i.classif).trim();
     return {
@@ -855,12 +867,21 @@
     var out = [];
     for (var k = 0; k < (lista || []).length; k++) {
       var i = lista[k];
-      if (i && capaPrecisaMiniatura(i.capa)) {
+      if (i && precisaCapaMini(i)) {
         var mini = await miniaturaCapa(String(i.capa).trim());
-        out.push(mini ? Object.assign({}, i, { capa: mini }) : i);
+        out.push(mini ? Object.assign({}, i, { capaMini: mini }) : i);
       } else out.push(i);
     }
     return out;
+  }
+
+  /* Gera a miniatura pronta para o público a partir da capa do cadastro.
+     URL externa e data URI pequeno não precisam (retorna ''). Quem chama
+     grava o resultado em capaMini junto da oficina, sem tocar na capa. */
+  async function gerarCapaMini(capa) {
+    capa = String(capa || '').trim();
+    if (!capaPrecisaMiniatura(capa)) return '';
+    return miniaturaCapa(capa);
   }
 
   var sincronizando = false;
@@ -1486,6 +1507,9 @@
     sessaoPassou: sessaoPassou,
     mesVisivel: mesVisivel,
     capaPrecisaMiniatura: capaPrecisaMiniatura,
+    capaPublica: capaPublica,
+    precisaCapaMini: precisaCapaMini,
+    gerarCapaMini: gerarCapaMini,
     planoMiniatura: planoMiniatura
   };
 })();
