@@ -8,7 +8,7 @@ const fim = index.indexOf('/* o-que-oferecemos-mes:fim */');
 assert.ok(ini >= 0 && fim > ini, 'bloco puro presente');
 const ctx = {};
 vm.runInNewContext(index.slice(ini, fim) +
-  '\nthis.ooMesesOficinas=ooMesesOficinas;this.ooEmailMes=ooEmailMes;this.ooCartazesMes=ooCartazesMes;this.MES_INICIAL=MES_INICIAL;this.ooMesVisivel=ooMesVisivel;this.ooAplicarOverrides=ooAplicarOverrides;this.ooChaveOverride=ooChaveOverride;this.ooTabelasOcultas=ooTabelasOcultas;this.ooAlternarTabelas=ooAlternarTabelas;', ctx);
+  '\nthis.ooMesesOficinas=ooMesesOficinas;this.ooEmailMes=ooEmailMes;this.ooCartazesMes=ooCartazesMes;this.MES_INICIAL=MES_INICIAL;this.ooMesVisivel=ooMesVisivel;this.ooAplicarOverrides=ooAplicarOverrides;this.ooChaveOverride=ooChaveOverride;this.ooTabelasOcultas=ooTabelasOcultas;this.ooAlternarTabelas=ooAlternarTabelas;this.ooMesSelecionado=ooMesSelecionado;', ctx);
 const norm = x => JSON.parse(JSON.stringify(x));
 const mesesDe = lista => norm(ctx.ooMesesOficinas(lista));
 
@@ -87,9 +87,9 @@ const rep = mesesDe([{ id: 'rep', papel: 'aplicar', status: 'Aprovada', titulo: 
 assert.deepEqual(rep[0].oficinas[0].datas, ['2027-02-02', '2027-02-09', '2027-02-16', '2027-02-23']);
 
 // interface ligada
-for (const marca of ['data-oo-email', 'data-oo-cartazes', 'data-oo-mes', 'ooEmailAbrir', 'ooCartazesAbrir',
+for (const marca of ['data-oo-email', 'data-oo-cartazes', 'id=oo-mes-sel', 'ooEmailAbrir', 'ooCartazesAbrir',
   'contenteditable="true"', '@page{size:A4 portrait', 'Salvar PDF (A4 retrato)', 'ooCartazCard',
-  'descricaoBreve', 'Outras oficinas']) {
+  'descricaoBreve', 'Catálogo de oficinas e ativações']) {
   assert.ok(index.includes(marca), 'interface contém ' + marca);
 }
 
@@ -110,32 +110,52 @@ assert.deepEqual(corte.map(m => m.chave), ['2026-12', '2027-01'], 'só dezembro 
 assert.deepEqual(corte[0].oficinas.map(o => o.id).sort(), ['dez', 'vira'], 'quem atravessa nov/dez aparece em dezembro');
 assert.deepEqual(corte[0].oficinas.find(o => o.id === 'vira').datas, ['2026-12-07'], 'datas de novembro não vazam para dezembro');
 
-// seções recolhíveis: começam fechadas, cabeçalho clicável com aria-expanded
-for (const marca of ['data-oo-toggle', 'aria-expanded="${aberto?', 'aria-controls="pe-mes-corpo-',
-  'oo-mes-corpo', "' hidden'", 'oo-meses-abertos', 'ooMesDefinirAberto', "aberto?'▾':'▸'"]) {
-  assert.ok(index.includes(marca), 'recolhível contém ' + marca);
+// seletor de mês: só o mês selecionado aparece, já expandido (sem botões de
+// meses nem meses recolhidos embaixo)
+const mesesSel = [{ chave: '2026-12' }, { chave: '2027-01' }, { chave: '2027-02' }];
+assert.equal(ctx.ooMesSelecionado(mesesSel, '', '2026-12-20'), '2026-12', 'padrão: mês atual');
+assert.equal(ctx.ooMesSelecionado(mesesSel, '2027-02', '2026-12-20'), '2027-02', 'escolha da sessão vence');
+assert.equal(ctx.ooMesSelecionado(mesesSel, '2026-10', '2026-12-20'), '2026-12', 'escolha fora da lista cai no atual');
+assert.equal(ctx.ooMesSelecionado(mesesSel, '', '2026-11-15'), '2026-12', 'antes da lista: próximo mês com conteúdo');
+assert.equal(ctx.ooMesSelecionado(mesesSel, '', '2027-05-01'), '2027-02', 'depois da lista: último mês');
+assert.equal(ctx.ooMesSelecionado([], '', '2026-12-20'), '', 'sem meses, sem seleção');
+for (const marca of ['id=oo-mes-sel', 'Selecionar o mês', 'oo-mes-selecionado', 'ooMesSalvar(e.target.value);peGrade()']) {
+  assert.ok(index.includes(marca), 'seletor de mês contém ' + marca);
 }
-// botões de gerar ficam no cabeçalho, fora do corpo recolhível
+assert.ok(!index.includes('data-oo-mes='), 'sem botões de meses');
+assert.ok(!index.includes('data-oo-toggle'), 'sem meses recolhíveis');
+assert.ok(!index.includes('oo-meses-abertos'), 'sem estado de meses abertos');
+const trechoGrade = index.slice(index.indexOf('function peGradeView'), index.indexOf('function ooMesPorChave'));
+assert.ok(trechoGrade.includes('ooMesHTML(sel,g)'), 'só o mês selecionado é renderizado');
+assert.ok(!trechoGrade.includes('meses.map(m=>ooMesHTML'), 'não renderiza todos os meses');
+// botões do topo removidos (geração é por mês): sem PDF/CSV nem Filtros órfãos
+assert.ok(!index.includes('PDF do Programa Educativo</button>'), 'sem botão PDF do topo');
+assert.ok(!index.includes('Baixar planilha (CSV)'), 'sem botão CSV do topo');
+assert.ok(!index.includes('id=pe-filtros'), 'sem Filtros do topo (catálogo tem busca/filtros próprios)');
+// catálogo abaixo do mês, na mesma página
+const trechoIPAN = index.slice(index.indexOf('const IPAN='), index.indexOf('const PROG_ATIV_HINT='));
+assert.ok(trechoIPAN.indexOf('id=pe-grade') < trechoIPAN.indexOf('catSecao('), 'catálogo abaixo do mês selecionado');
+// botões de gerar ficam no cabeçalho do mês, antes do corpo
 const hd = index.indexOf('function ooMesHTML');
-assert.ok(index.indexOf('data-oo-email', hd) < index.indexOf('oo-mes-corpo', hd), 'gerar e-mail/cartazes acessíveis com a seção recolhida');
+assert.ok(index.indexOf('data-oo-email', hd) < index.indexOf('oo-mes-corpo', hd), 'gerar e-mail/cartazes no cabeçalho do mês');
 // lista de oficinas por mês usa o mesmo corte
 assert.ok(/function ofGrupo[\s\S]{0,400}ooMesVisivel/.test(index), 'ofGrupo respeita o corte');
-assert.ok(index.includes("ofGrupo(i)!='zz0'"), 'meses ocultos fora da lista de oficinas');
+assert.ok(!index.includes("ofGrupo(i)!='zz0'"), 'catálogo inclui também os meses ocultos na seção por mês');
 
 // área de oficinas só mostra as cadastradas para aplicar
 assert.ok(!jan.oficinas.some(o => o.id === 'part'), 'participar fora de “O que oferecemos”');
 assert.ok(index.includes('const SHOW_OF_PARTICIPAR=false;'), 'seção “Oficinas para participar” oculta');
 assert.ok(!index.includes("'oficinas para participar'"), 'sem KPI de oficinas para participar no Início');
 assert.ok(!index.includes('<span>Para participar</span>'), 'sem contador “Para participar” no Início');
-assert.ok(index.includes("apl=all.filter(i=>papelOf(i)=='aplicar'"), 'lista da área só com aplicar');
+assert.ok(index.includes("i.papel=='aplicar'||i.papel=='cotidiana'"), 'catálogo só com aplicar e cotidianas');
 assert.ok(!index.includes("put('#l-part'"), 'sem renderização da lista participar');
 assert.ok(index.includes("filter(i=>papelOf(i)=='aplicar').sort(ofPorData)"), 'planilha CSV só com aplicar');
 // seletor de papel: aplicar não oferece participar; registro antigo pode converter
 assert.ok(index.includes('<input type=hidden name=papel value=aplicar>'), 'edição de aplicar sem opção participar');
 assert.ok(index.includes('const papelSel=part?'), 'seletor completo só p/ registro participar antigo');
-// rascunho de aplicar continua acessível em “Outras oficinas”
+// rascunho de aplicar continua acessível no catálogo
 assert.ok(index.includes("if(s=='Rascunho'||s=='Nova'||s=='Em análise')return 'zz2'"), 'rascunho de aplicar no grupo visível');
-assert.ok(index.includes("put('#l-ofp',apl.filter"), 'Outras oficinas recebe os aplicar (incl. rascunhos)');
+assert.ok(index.includes('function drawI(){peGrade();drawCat();'), 'página desenha mês selecionado + catálogo');
 
 
 // janeiro NÃO mexe: grade manual aprovada (PR #105), sem overrides nem migração
@@ -248,7 +268,7 @@ for (const marca of ['data-oo-tabelas=', "'Mostrar tabelas':'Ocultar tabelas'", 
 }
 // botão no cabeçalho do mês, junto de gerar/editar e fora do corpo recolhível
 assert.ok(index.indexOf('data-oo-tabelas', hd) > index.indexOf('data-oo-email', hd), 'botão junto das ações do mês');
-assert.ok(index.indexOf('data-oo-tabelas', hd) < index.indexOf('oo-mes-corpo', hd), 'botão acessível com a seção recolhida');
+assert.ok(index.indexOf('data-oo-tabelas', hd) < index.indexOf('oo-mes-corpo', hd), 'botão no cabeçalho do mês');
 // com tabelas ocultas somem só as tabelas; cards continuam no corpo do mês
 assert.ok(index.includes("${ocultas?'':`<div class=pe-offers>${tabelas}</div>`}"), 'tabelas somem quando ocultas');
 const trechoMes = index.slice(hd, index.indexOf('function peGradeView', hd));
@@ -262,4 +282,4 @@ assert.ok(index.includes('tabelasOcultas:g.tabelasOcultas&&typeof g.tabelasOcult
 assert.ok(!/function ooMesPorChave[\s\S]{0,200}tabelasOcultas/.test(index), 'e-mail/cartazes ignoram a ocultação');
 assert.ok(!/function peFaixasEfetivas[\s\S]{0,120}tabelasOcultas/.test(index), 'PDF ignora a ocultação');
 
-console.log('OK: meses, padrões de janeiro, e-mail, cartazes, corte dez/2026, seções recolhíveis e só aplicar na área, janeiro manual preservado, fevereiro automático com overrides, cartazes em cards por oficina, ocultar tabelas por mês');
+console.log('OK: meses, padrões de janeiro, e-mail, cartazes, corte dez/2026, seletor de mês e catálogo na página, janeiro manual preservado, fevereiro automático com overrides, cartazes em cards por oficina, ocultar tabelas por mês');

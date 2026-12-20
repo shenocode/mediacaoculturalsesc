@@ -24,10 +24,13 @@ const oficinas = [
 
 const todas = filtrar(oficinas, {});
 assert.deepEqual(todas.map(o => o.id),
-  ['rasc', 'kit', 'nov', 'out', 'semdata'],
-  'catálogo inclui janeiro, outubro/novembro ocultos nos meses, rascunho e sem data, em ordem alfabética');
-assert.ok(!todas.some(o => o.id == 'part' || o.id == 'cot'),
-  'participar e cotidiana ficam fora');
+  ['cot', 'rasc', 'kit', 'nov', 'out', 'semdata'],
+  'catálogo inclui janeiro, outubro/novembro ocultos nos meses, rascunho, sem data e ativações, em ordem alfabética');
+assert.ok(!todas.some(o => o.id == 'part'), 'participar fica fora');
+assert.deepEqual(filtrar(oficinas, { tipo: 'aplicar' }).map(o => o.id),
+  ['rasc', 'kit', 'nov', 'out', 'semdata'], 'filtro só oficinas');
+assert.deepEqual(filtrar(oficinas, { tipo: 'cotidiana' }).map(o => o.id), ['cot'],
+  'filtro só ativações');
 
 assert.deepEqual(filtrar(oficinas, { busca: 'cartoes' }).map(o => o.id), ['kit'],
   'busca ignora acento');
@@ -40,21 +43,29 @@ assert.deepEqual(filtrar(oficinas, { status: 'Aprovada', busca: 'novembro' }).ma
 assert.deepEqual(filtrar(oficinas, { busca: 'inexistente' }), [], 'busca sem resultado');
 assert.deepEqual(filtrar([], {}), [], 'lista vazia');
 
-// Navegação e tela
-assert.ok(index.includes("['catalogo','Catálogo de oficinas']"),
-  'item no submenu Programa Educativo');
-assert.ok(index.includes("catalogo:['Catálogo de oficinas',[]]"), 'aba registrada');
-assert.ok(index.includes("t=='catalogo'?CATPAN()"), 'tela do catálogo renderiza');
-assert.ok(index.includes("if(t=='catalogo')drawCat()"), 'catálogo desenha ao abrir');
-assert.ok(index.includes("CUR=='catalogo'?drawCat():drawI()"),
-  'atualização de ideias redesenha o catálogo');
-assert.ok(index.includes('id=cat-q') && index.includes('id=cat-st'),
-  'busca e filtro de status na tela');
+// Catálogo na própria página de oficinas, abaixo do mês selecionado;
+// item do submenu removido, aba antiga abre a mesma página
+assert.ok(!index.includes("['catalogo','Catálogo de oficinas']"),
+  'sem item redundante no submenu Programa Educativo');
+assert.ok(index.includes("catalogo:['Oficinas e ativações',['ideias']]"), 'aba antiga registrada como alias');
+assert.ok(index.includes("t=='ideias'||t=='catalogo'?IPAN()"), 'aba antiga abre a página de oficinas');
+assert.ok(index.includes('id=pe-catalogo') && index.includes('Catálogo de oficinas e ativações'),
+  'seção do catálogo na página');
+const trechoIPAN = index.slice(index.indexOf('const IPAN='), index.indexOf('const PROG_ATIV_HINT='));
+assert.ok(trechoIPAN.indexOf('id=pe-grade') < trechoIPAN.indexOf('catSecao('),
+  'catálogo abaixo do mês selecionado');
+assert.ok(index.includes('function drawI(){peGrade();drawCat();'),
+  'atualização de ideias redesenha mês e catálogo');
+assert.ok(index.includes('id=cat-q') && index.includes('id=cat-st') && index.includes('id=cat-tipo'),
+  'busca, filtro de status e filtro de tipo na tela');
+assert.ok(index.includes('Só oficinas') && index.includes('Só ativações'), 'opções do filtro de tipo');
 
 // Botão repetir reaproveita o duplicar existente (cópia em rascunho + edição)
 assert.ok(index.includes('Repetir em outro mês'), 'botão repetir presente');
 assert.ok(/cat-rep" data-idup=/.test(index),
   'repetir chama o mesmo fluxo de duplicar (data-idup)');
+assert.ok(index.includes('op.catalogo&&MEMBER&&!cot'),
+  'repetir em outro mês só nas oficinas, não nas ativações');
 assert.ok(index.includes("toast('Cópia criada como rascunho')"),
   'cópia nasce rascunho, sem inscrição automática');
 
