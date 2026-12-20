@@ -2733,6 +2733,35 @@ function ooCartazesMes(mes){
     fimSemana:fimEntradas.length?{calendario,oficinas:fimEntradas,horarios}:null
   };
 }
+
+// Overrides da grade (só fev/2027 em diante; janeiro é grade manual aprovada):
+// edição manual vira exceção sobre o automático.
+// Chave estável: "<mês>|<padrão de dias>|<id da oficina>" (ex.: 2027-02|sem:2,4|kit);
+// o rótulo do padrão usa "@rotulo" no lugar do id. Oficina nova aprovada aparece
+// sozinha, quem sai de aprovada some, e só o campo editado fica como ela deixou.
+function ooNormTxt(v){return String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()}
+function ooChaveOverride(mesChave,padraoChave,ofId){return mesChave+'|'+padraoChave+'|'+ofId}
+function ooAplicarOverrides(mes,overrides){
+  const ov=overrides||{};
+  const padroes=(mes.padroes||[]).map(p=>{
+    const po=ov[ooChaveOverride(mes.chave,p.chave,'@rotulo')]||{};
+    return {...p,rotulo:po.rotulo||p.rotulo,oficinas:p.oficinas.map(of=>{
+      const o=ov[ooChaveOverride(mes.chave,p.chave,of.id)];
+      if(!o)return of;
+      const novo={...of};
+      if(o.titulo)novo.titulo=o.titulo;
+      if(o.sinopse!=null)novo.sinopse=o.sinopse;
+      if(o.faixa!=null)novo.faixa=o.faixa;
+      if(o.local)novo.local=o.local;
+      if(Array.isArray(o.horarios)&&o.horarios.length)novo.horarios=o.horarios.map(r=>({inicio:'',fim:'',rotulo:r}));
+      novo.descricaoBreve=ooResumo({sinopse:novo.sinopse},190);
+      return novo;
+    })};
+  });
+  // oficinas do mês acompanham o mesmo override (cards/e-mail/cartazes coerentes)
+  const porId={};padroes.forEach(p=>p.oficinas.forEach(of=>{porId[of.id]=of}));
+  return {...mes,padroes,oficinas:(mes.oficinas||[]).map(of=>porId[of.id]?{...of,...porId[of.id],datas:of.datas}:of)};
+}
 /* o-que-oferecemos-mes:fim */
 function ooMesesPainel(){
   const meses=ooMesesOficinas((S.ideias||[]).filter(ofPodeVer));
@@ -2760,9 +2789,10 @@ function ooMesHTML(m,g){
   const by=Object.fromEntries((S.ideias||[]).map(i=>[i.id,i]));
   const cards=m.oficinas.map(of=>by[of.id]).filter(Boolean);
   const intro=m.manual?g.intro:'Durante o mês de '+m.nomeCurto.toLowerCase()+', o espaço educativo da exposição oferece atividades para toda a família.';
-  const tabelas=m.manual?g.faixas.map(peBand).join(''):m.padroes.map(ooTabelaPadrao).join('');
+  const efetivo=m.manual?m:ooMesEfetivo(m,g);
+  const tabelas=m.manual?g.faixas.map(peBand).join(''):efetivo.padroes.map(ooTabelaPadrao).join('');
   const semAprovadas=!m.oficinas.length;
-  const acoes=ofSup()?`<div class=oo-acts><button type=button class="btn g" data-oo-email="${esc(m.chave)}" ${semAprovadas?'disabled title="Aprove oficinas deste mês para gerar"':''}>Gerar e-mail</button><button type=button class="btn g" data-oo-cartazes="${esc(m.chave)}" ${semAprovadas?'disabled title="Aprove oficinas deste mês para gerar"':''}>Gerar cartazes</button>${m.manual?'<button type=button class="btn g" data-peedit>Editar grade</button>':''}</div>`:'';
+  const acoes=ofSup()?`<div class=oo-acts><button type=button class="btn g" data-oo-email="${esc(m.chave)}" ${semAprovadas?'disabled title="Aprove oficinas deste mês para gerar"':''}>Gerar e-mail</button><button type=button class="btn g" data-oo-cartazes="${esc(m.chave)}" ${semAprovadas?'disabled title="Aprove oficinas deste mês para gerar"':''}>Gerar cartazes</button>${m.manual?'<button type=button class="btn g" data-peedit>Editar grade</button>':(m.chave>='2027-02'?`<button type=button class="btn g" data-oo-edit="${esc(m.chave)}">Editar tabelas</button>`:'')}</div>`:'';
   const aberto=ooMesesAbertos().has(m.chave);
   return `<section class=oo-mes id="pe-mes-${esc(m.chave)}"><div class=oo-mes-hd><h4><button type=button class=oo-mes-tog data-oo-toggle="${esc(m.chave)}" aria-expanded="${aberto?'true':'false'}" aria-controls="pe-mes-corpo-${esc(m.chave)}"><span class=oo-ind aria-hidden="true">${aberto?'▾':'▸'}</span> ${esc(m.nome)}</button></h4>${acoes}</div><div class=oo-mes-corpo id="pe-mes-corpo-${esc(m.chave)}"${aberto?'':' hidden'}><p class=d>${esc(intro)}</p><div class=pe-offers>${tabelas}</div>${cards.length?`<h5 class=oo-cards-tit>Oficinas aprovadas de ${esc(m.nomeCurto.toLowerCase())}</h5><div class=pe-row>${cards.map(peCard).join('')}</div>`:'<p class=mut>Nenhuma oficina aprovada com data neste mês ainda.</p>'}</div></section>`;
 }
@@ -2771,7 +2801,7 @@ function peGradeView(){
   const nav=meses.length>1?`<nav class=oo-nav aria-label="Meses">${meses.map(m=>`<button type=button class="btn g" data-oo-mes="${esc(m.chave)}">${esc(m.nomeCurto)}</button>`).join('')}</nav>`:'';
   return `<div class=pe-hd><h3>O que oferecemos</h3></div>${nav}${meses.map(m=>ooMesHTML(m,g)).join('')}`;
 }
-function ooMesPorChave(chave){return ooMesesPainel().find(m=>m.chave===chave)}
+function ooMesPorChave(chave){const m=ooMesesPainel().find(x=>x.chave===chave);return m&&!m.manual?ooMesEfetivo(m,peGradeData()):m}
 function ooFechar(){const o=$('#oobox');if(o)o.remove()}
 function ooEmailAbrir(chave){
   const mes=ooMesPorChave(chave);if(!mes||!mes.oficinas.length)return toast('Nenhuma oficina aprovada neste mês');
@@ -2838,6 +2868,7 @@ document.addEventListener('click',e=>{
   if(tog){const chave=tog.dataset.ooToggle,corpo=document.getElementById('pe-mes-corpo-'+chave),abrir=tog.getAttribute('aria-expanded')!=='true';tog.setAttribute('aria-expanded',abrir?'true':'false');const ind=tog.querySelector('.oo-ind');if(ind)ind.textContent=abrir?'▾':'▸';if(corpo)corpo.hidden=!abrir;ooMesDefinirAberto(chave,abrir);return}
   const nav=e.target.closest('[data-oo-mes]');
   if(nav){const chave=nav.dataset.ooMes,el=document.getElementById('pe-mes-'+chave),corpo=document.getElementById('pe-mes-corpo-'+chave),btn=el&&el.querySelector('[data-oo-toggle]');if(corpo&&corpo.hidden){corpo.hidden=false;ooMesDefinirAberto(chave,true);if(btn){btn.setAttribute('aria-expanded','true');const ind=btn.querySelector('.oo-ind');if(ind)ind.textContent='▾'}}if(el)el.scrollIntoView({behavior:'smooth',block:'start'});return}
+  const ed=e.target.closest('[data-oo-edit]');if(ed){const el=$('#pe-grade');if(el&&ofSup()){el.dataset.edit='1';el.innerHTML=ooMesEdit(ed.dataset.ooEdit);const inp=el.querySelector('textarea,input');if(inp)inp.focus()}return}
   const em=e.target.closest('[data-oo-email]');if(em){ooEmailAbrir(em.dataset.ooEmail);return}
   const ca=e.target.closest('[data-oo-cartazes]');if(ca){ooCartazesAbrir(ca.dataset.ooCartazes);return}
   if(e.target.id=='oobox'||e.target.closest('[data-oox]')){ooFechar();return}
@@ -2846,7 +2877,12 @@ document.addEventListener('click',e=>{
   if(bx)ooBaixar(($('#oobox')||{}).dataset&&$('#oobox').dataset.chave||'mes')
 });
 document.addEventListener('keydown',e=>{if(e.key=='Escape'&&$('#oobox'))ooFechar()});
-function peGradeData(){const g=(S.cfg&&S.cfg.programa)||{},salvo=g.grade===PE_GRADE&&Array.isArray(g.faixas)&&g.faixas.length;return {intro:(salvo&&g.intro)||PE_INTRO,faixas:salvo?g.faixas:PE_FAIXAS}}
+function peGradeData(){const g=(S.cfg&&S.cfg.programa)||{},salvo=g.grade===PE_GRADE&&Array.isArray(g.faixas)&&g.faixas.length;
+  return {intro:(salvo&&g.intro)||PE_INTRO,faixas:salvo?g.faixas:PE_FAIXAS,
+    overrides:g.overrides&&typeof g.overrides==='object'?g.overrides:{},salvo:!!salvo,bruto:g}}
+// Exceções de fev/2027 em diante; janeiro é a grade manual aprovada, sem overrides.
+function ooMesEfetivo(m,g){return ooAplicarOverrides(m,(g||peGradeData()).overrides)}
+function peFaixasEfetivas(){return peGradeData().faixas}
 function peHoras(s){return String(s||'').split('\n').map(x=>x.trim()).filter(Boolean)}
 function peAnoMes(){const m=String(PE_GRADE||'').match(/^(janeiro|fevereiro|março|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)-(\d{4})$/i);const meses={janeiro:0,fevereiro:1,março:2,marco:2,abril:3,maio:4,junho:5,julho:6,agosto:7,setembro:8,outubro:9,novembro:10,dezembro:11};if(!m||meses[m[1].toLowerCase()]==null)return null;return {y:+m[2],m:meses[m[1].toLowerCase()]}}
 function peSemIdx(nome){const n=String(nome||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');const hit=[['domingo',0],['segunda',1],['terca',2],['quarta',3],['quinta',4],['sexta',5],['sabado',6]].find(([k])=>n.startsWith(k));return hit?hit[1]:null}
@@ -2855,7 +2891,37 @@ function pePeriodo(dias){const am=peAnoMes(),wds=peDiasSemana(dias);if(!am||!wds
 function pePartes(src){const t=String(src||'').trim();if(!t)return {tit:'',corpo:''};const m=t.match(/^(.{2,72}?)[.]\s+(\S[\s\S]*)$/);if(!m)return {tit:'',corpo:t};return {tit:m[1].trim(),corpo:m[2].trim()}}
 function peCol(src,horas){const h=peHoras(horas);if(!src&&!h.length)return '';const p=pePartes(src);const tit=p.tit?`<p class=pe-tit><span>${esc(p.tit)}</span></p>`:'';const corpo=p.corpo?`<p class=pe-src>${esc(p.corpo)}</p>`:'';return `<div>${tit}${corpo}${h.length?`<ul class=pe-horas>${h.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}</div>`}
 function peBand(f){const c1=peCol(f.src,f.horas),c2=peCol(f.src2,f.horas2);if(!f.dias&&!f.what&&!c1&&!c2&&!f.where)return '';const mid=c2?`<div class=pe-dupla>${c1}${c2}</div>`:(c1||'');const per=pePeriodo(f.dias);return `<article class=pe-offer><h3>${per?`<span class=pe-per>${esc(per)}</span>`:''}${esc(f.dias||'')}</h3><div>${f.what?`<p class=pe-what>${esc(f.what)}</p>`:''}${mid}${f.where?`<p class=pe-where>${esc(f.where)}</p>`:''}</div></article>`}
-function peGradeEdit(){const g=peGradeData(),rows=g.faixas.map((f,i)=>`<div class=pe-ed data-faixa><h4>Faixa ${i+1}</h4><label>Dias<input name=dias value="${esc(f.dias||'')}"></label><label>O que oferecemos<input name=what value="${esc(f.what||'')}"></label><label>Origem<textarea name=src rows=2>${esc(f.src||'')}</textarea></label><label>Horários, um por linha<textarea name=horas rows=2>${esc(f.horas||'')}</textarea></label><label>Segunda origem<textarea name=src2 rows=2>${esc(f.src2||'')}</textarea></label><label>Horários da segunda origem<textarea name=horas2 rows=2>${esc(f.horas2||'')}</textarea></label><label>Onde<input name=where value="${esc(f.where||'')}"></label></div>`).join('');return `<div class=pe-hd><h3>O que oferecemos</h3></div><p class=d>A supervisão edita a grade. A equipe vê o texto publicado.</p><form id=pe-grade-form><label>Introdução<textarea name=intro rows=2>${esc(g.intro)}</textarea></label>${rows}<div class=calbar><button class=btn type=submit>Salvar grade</button><button type=button class="btn g" data-peeditx>Cancelar</button></div></form>`}
+// Janeiro de 2027: grade manual aprovada, edição como no PR #105.
+function peGradeEdit(){const g=peGradeData();
+  const blocos=g.faixas.map((f,i)=>`<div class=pe-ed data-faixa="${i}"><h4>Tabela ${i+1} · ${esc(f.dias||'')}</h4>`
+    +`<label>Dias<input name=dias value="${esc(f.dias||'')}"></label>`
+    +`<label>O que oferecemos<input name=what value="${esc(f.what||'')}"></label>`
+    +`<label>Texto<textarea name=src rows=3>${esc(f.src||'')}</textarea></label>`
+    +`<label>Horários, um por linha<textarea name=horas rows=2>${esc(f.horas||'')}</textarea></label>`
+    +`<label>Texto 2<textarea name=src2 rows=3>${esc(f.src2||'')}</textarea></label>`
+    +`<label>Horários 2, um por linha<textarea name=horas2 rows=2>${esc(f.horas2||'')}</textarea></label>`
+    +`<label>Onde<input name=where value="${esc(f.where||'')}"></label></div>`).join('');
+  return `<div class=pe-hd><h3>O que oferecemos · Janeiro de 2027</h3></div><p class=d>Grade de janeiro aprovada: edite os textos das tabelas e salve.</p><form id=pe-grade-form>`
+  +`<label>Introdução<textarea name=intro rows=2>${esc(g.intro)}</textarea></label>`
+  +blocos
+  +`<div class=calbar><button class=btn type=submit>Salvar grade</button><button type=button class="btn g" data-peeditx>Cancelar</button></div></form>`}
+// Fevereiro de 2027 em diante: tabelas automáticas, edição vira exceção por campo.
+function ooMesEdit(chave){const g=peGradeData(),m=ooMesesPainel().find(x=>x.chave===chave),ef=m?ooMesEfetivo(m,g):null;
+  const campo=(rotulo,name,val,auto,area)=>`<label>${rotulo}${area?`<textarea name=${name} rows=2 data-auto="${esc(auto)}">${esc(val)}</textarea>`:`<input name=${name} value="${esc(val)}" data-auto="${esc(auto)}">`}</label>`;
+  const blocos=ef?ef.padroes.map((pad,pi)=>{const bruto=m.padroes[pi];
+    const ofs=pad.oficinas.map((of,oi)=>{const b=bruto.oficinas[oi];
+      return `<div class=pe-ed data-override="${esc(ooChaveOverride(m.chave,pad.chave,of.id))}"><h4>${esc(b.titulo)} <small>(automático do cadastro)</small></h4>`
+      +campo('Título','titulo',of.titulo,b.titulo)
+      +campo('Sinopse','sinopse',of.sinopse,b.sinopse,true)
+      +campo('Faixa etária','faixa',of.faixa,b.faixa)
+      +campo('Horários, um por linha','horarios',of.horarios.map(h=>h.rotulo).join('\n'),b.horarios.map(h=>h.rotulo).join('\n'),true)
+      +campo('Onde','local',of.local,b.local)
+      +`<button type=button class="btn g" data-ov-clear>Voltar ao automático</button></div>`}).join('');
+    return `<div class=pe-ed data-override-rotulo="${esc(ooChaveOverride(m.chave,pad.chave,'@rotulo'))}"><h4>Tabela · ${esc(bruto.rotulo)}</h4>`
+      +campo('Nome da tabela','rotulo',pad.rotulo,bruto.rotulo)+`</div>`+ofs}).join(''):'';
+  return `<div class=pe-hd><h3>O que oferecemos · ${esc(m?m.nome:chave)}</h3></div><p class=d>As tabelas das oficinas se atualizam sozinhas a partir das oficinas aprovadas. Edite aqui só se precisar: o que você mudar vira exceção e fica; o resto continua automático. “Voltar ao automático” desfaz a exceção da oficina.</p><form id=oo-mes-form data-chave="${esc(chave)}">`
+  +blocos
+  +`<div class=calbar><button class=btn type=submit>Salvar tabelas</button><button type=button class="btn g" data-peeditx>Cancelar</button></div></form>`}
 function peGrade(){const el=$('#pe-grade');if(!el||el.dataset.edit=='1')return;el.innerHTML=peGradeView()}
 function ofSelo(i){const s=ofLabel(i),k=s=='Aprovada'?'ok':s=='Ajustes solicitados'?'aj':s=='Em análise'?'an':s=='Arquivada'?'ar':s=='Rascunho'||s=='Nova'?'rs':'';return `<span class="pe-st ${k}">${esc(s)}</span>`}
 function peFiltroSync(){const d=$('#pe-filtros');if(!d)return;const s=d.querySelector('summary');if(!s)return;const bits=[];if(FS)bits.push(FS);if(FM)bits.push('Só as minhas');s.textContent=bits.length?'Filtros · '+bits.join(' · '):'Filtros'}
@@ -2865,8 +2931,33 @@ function sincInsc(lista){try{if(window.INS&&INS.sincronizar)INS.sincronizar(list
 function copiaIdeia(i,my,now){const papel=papelOf(i),d={papel,status:'Rascunho',uid:my,ts:now,capa:i.capa||''},campos=papel=='cotidiana'?['titulo','desc','mat','grupo','sugerida']:[...new Set([...(papel=='participar'?IFP:IFA).map(f=>f[0]),'mediador','autor','dias','data','dt','dur'])];campos.forEach(k=>{if(i[k]!==undefined)d[k]=Array.isArray(i[k])?i[k].slice():i[k]});const tit=String(i.titulo||'').trim();d.titulo=(tit?tit+' ':'')+'(cópia)';return d}
 function peCard(i){const cot=papelOf(i)=='cotidiana',src=ofCapa(i),com=ofDiasBase(i).length>0,face=src?`<img loading=lazy src="${esc(src)}" alt="">`:'',sub=cot||!com?'Sem data fixa · Espaço expositivo ou área do Educativo':[i.espaco||'Pode ser em outro espaço do Sesc',(i.inscPrevia===false?'Sem inscrição prévia':'Inscrição prévia'+(i.qtd?' · '+i.qtd+' vagas':' · vagas limitadas'))].join(' · '),nome=cot?'ativação':'oficina',acts=MEMBER?`<div class=pe-acts><button type=button data-idup="${esc(i.id)}" title="Duplicar" aria-label="Duplicar ${nome}">⧉</button><button type=button data-iedit="${esc(i.id)}" title="Editar" aria-label="Editar ${nome}">✏️</button>${cot||isEd?`<button type=button data-idelcard="${esc(i.id)}" title="Excluir" aria-label="Excluir ${nome}">🗑️</button>`:''}</div>`:'';return `<div class="jc pe"><button type=button data-io="${esc(i.id)}"><div class=jt>${com&&!cot?peWhen(i):''}${face}${ofSelo(i)}</div><div class=jn>${esc(i.titulo||'')}</div><div class=jp>${esc(sub)}</div>${sugSelo(sugNomes(i))}</button>${acts}</div>`}
 function ofFrente(a,b,tie){const ap=ofLabel(a)=='Aprovada'?0:1,bp=ofLabel(b)=='Aprovada'?0:1;if(ap!=bp)return ap-bp;if(!ap){const d=(+b.aprovadaEm||+b.ts||0)-(+a.aprovadaEm||+a.ts||0);if(d)return d}return tie(a,b)}
-document.addEventListener('click',e=>{const add=e.target.closest('[data-peadd]');if(add){const d=document.getElementById(add.dataset.peadd);if(!d)return;d.open=!d.open;add.setAttribute('aria-expanded',d.open?'true':'false');if(d.open){const inp=d.querySelector('input,textarea,select');if(inp)inp.focus()}return}if(e.target.closest('[data-peedit]')){const el=$('#pe-grade');if(!el||!ofSup())return;el.dataset.edit='1';el.innerHTML=peGradeEdit();const inp=el.querySelector('textarea,input');if(inp)inp.focus();return}if(e.target.closest('[data-peeditx]')){const el=$('#pe-grade');if(el)delete el.dataset.edit;peGrade()}});
-document.addEventListener('submit',async e=>{const f=e.target.closest('#pe-grade-form');if(!f)return;e.preventDefault();if(!ofSup())return toast('Somente a supervisão edita a grade');const intro=(f.elements.intro.value||'').trim();const faixas=[...f.querySelectorAll('[data-faixa]')].map(box=>{const v=n=>(box.querySelector('[name='+n+']').value||'').trim();return {dias:v('dias'),what:v('what'),src:v('src'),horas:box.querySelector('[name=horas]').value.replace(/\r\n/g,'\n').trim(),src2:v('src2'),horas2:box.querySelector('[name=horas2]').value.replace(/\r\n/g,'\n').trim(),where:v('where')}});try{await db.collection('config').doc('programa').set({intro,faixas,grade:PE_GRADE,ts:Date.now()});const el=$('#pe-grade');if(el)delete el.dataset.edit;toast('Grade salva');peGrade()}catch(err){toast(ER(err))}});
+document.addEventListener('click',e=>{const add=e.target.closest('[data-peadd]');if(add){const d=document.getElementById(add.dataset.peadd);if(!d)return;d.open=!d.open;add.setAttribute('aria-expanded',d.open?'true':'false');if(d.open){const inp=d.querySelector('input,textarea,select');if(inp)inp.focus()}return}if(e.target.closest('[data-peedit]')){const el=$('#pe-grade');if(!el||!ofSup())return;el.dataset.edit='1';el.innerHTML=peGradeEdit();const inp=el.querySelector('textarea,input');if(inp)inp.focus();return}if(e.target.closest('[data-peeditx]')){const el=$('#pe-grade');if(el)delete el.dataset.edit;peGrade();return}
+  const clr=e.target.closest('[data-ov-clear]');if(clr){const box=clr.closest('[data-override]');if(box)box.querySelectorAll('[name]').forEach(inp=>{inp.value=inp.dataset.auto||''});toast('Exceção desfeita: volta ao automático ao salvar')}});
+document.addEventListener('submit',async e=>{
+  const fj=e.target.closest('#pe-grade-form'),fm=e.target.closest('#oo-mes-form');
+  if(!fj&&!fm)return;e.preventDefault();if(!ofSup())return toast('Somente a supervisão edita a grade');
+  const g=peGradeData();let doc;
+  if(fj){ // janeiro manual: preserva as exceções de fev+ já salvas
+    const faixas=[...fj.querySelectorAll('[data-faixa]')].map(box=>{const v=n=>(box.querySelector('[name='+n+']').value||'').trim();
+      return {dias:v('dias'),what:v('what'),src:v('src'),horas:v('horas'),src2:v('src2'),horas2:v('horas2'),where:v('where')}});
+    doc={intro:(fj.elements.intro.value||'').trim(),faixas,...(Object.keys(g.overrides).length?{overrides:g.overrides}:{}),grade:PE_GRADE,ts:Date.now()};
+  }else{ // fev+: substitui só as exceções deste mês, preserva a grade de janeiro
+    const chave=fm.dataset.chave,overrides={...g.overrides};
+    Object.keys(overrides).filter(k=>k.startsWith(chave+'|')).forEach(k=>delete overrides[k]);
+    fm.querySelectorAll('[data-override],[data-override-rotulo]').forEach(box=>{
+      const k=box.dataset.override||box.dataset.overrideRotulo,o={};
+      box.querySelectorAll('[name]').forEach(inp=>{
+        const val=inp.value.replace(/\r\n/g,'\n').trim(),auto=(inp.dataset.auto||'').trim();
+        if(val===auto)return;
+        o[inp.name]=inp.name==='horarios'?val.split('\n').map(x=>x.trim()).filter(Boolean):val;
+      });
+      if(Object.keys(o).length)overrides[k]=o;
+    });
+    doc={...g.bruto,overrides,grade:PE_GRADE,ts:Date.now()};
+  }
+  try{await db.collection('config').doc('programa').set(doc);
+    if(S.cfg)S.cfg.programa=doc;
+    const el=$('#pe-grade');if(el)delete el.dataset.edit;toast('Grade salva');peGrade()}catch(err){toast(ER(err))}});
 
 const IPAN=()=>{const lock=MEMBER?'':`<p class=d>Entre para criar ou atualizar oficinas e ativações.</p>`;const filtroOn=(typeof FS!='undefined'&&!!FS)||(typeof FM!='undefined'&&!!FM),filtroBits=[];if(typeof FS!='undefined'&&FS)filtroBits.push(FS);if(typeof FM!='undefined'&&FM)filtroBits.push('Só as minhas');const filtroTit=filtroBits.length?'Filtros · '+filtroBits.join(' · '):'Filtros';const barra=`<div class=pe-tools><details class=pe-filt id=pe-filtros${filtroOn?' open':''}><summary>${esc(filtroTit)}</summary><div class=calbar><label>Filtrar por status<select id=fs><option value="">Todos</option>${['Rascunho','Nova','Em análise','Ajustes solicitados','Aprovada','Em piloto','Arquivada'].map(x=>`<option ${x==(typeof FS!='undefined'?FS:'')?'selected':''}>${x}</option>`).join('')}</select></label><label class=chk><input type=checkbox id=fm ${typeof FM!='undefined'&&FM?'checked':''}> Só as minhas</label></div></details><button type=button class="btn g" id=progpdf>PDF do Programa Educativo</button>${isEd?'<button class="btn g" id=ex>Baixar planilha (CSV)</button>':''}</div>`;const addOf=MEMBER?oform('aplicar','idf-apl',IFA,'+ Incluir oficina','Enviar proposta'):'';const addCot=MEMBER?`<details class=pe-add id="pe-idf-cot"><summary aria-hidden="true" tabindex="-1">+ Incluir ativação</summary><form id=idf-cot data-papel=cotidiana>${cotForm('idf-cot')}${ofSup()?ofStatusCampo(false,'Aprovada','Rascunho fica com você e a supervisão. Em análise abre a ficha para toda a equipe.'):''}<button class=btn>Salvar ativação</button></form></details>`:'';return `<div id=pe-page><header class=pe-top><p class=pe-eye>Letras &amp; Filetes · Sesc Piracicaba</p><h2>Programa Educativo</h2><p class=pe-sub>Mediações, oficinas e ativações</p></header>${barra}<section class="card" id=pe-grade></section><section class="card pe-sec"><div class=pe-hd><h3>Outras oficinas</h3>${addOf?`<button type=button class="btn g" data-peadd="pe-idf-apl" aria-expanded="false">+ Incluir oficina</button>`:''}</div><p class=d>As oficinas aprovadas com data ficam organizadas por mês em “O que oferecemos”, acima. Aqui ficam as demais: rascunhos, em análise, sem data fixa e outras situações.</p>${MEMBER?addOf:lock}<div id=l-ofp></div></section><section class="card pe-sec"><div class=pe-hd><h3>Ativações cotidianas</h3>${addCot?`<button type=button class="btn g" data-peadd="pe-idf-cot" aria-expanded="false">+ Incluir ativação</button>`:''}</div><p class=d>Entram na prática artística das mediações em grupo, de terça a sexta, e nas práticas livres de sábado e domingo.</p>${MEMBER?addCot:lock}<div id=l-cot></div></section>${SHOW_OF_PARTICIPAR?`<section class="card pe-sec"><div class=pe-hd><h3>Oficinas para participar</h3>${MEMBER?`<button type=button class="btn g" data-peadd="pe-idf-part" aria-expanded="false">+ Incluir oficina</button>`:''}</div><p class=d>A equipe participa. Quem ministra é o educador ou a educadora da oficina.</p>${MEMBER?oform('participar','idf-part',IFP,'+ Incluir oficina','Salvar oficina'):lock}<div id=l-part></div></section>`:''}</div>`};
 const PROG_ATIV_HINT='Esta ativação pode ser usada como prática para complementar a mediação com os grupos agendados.';
@@ -2877,7 +2968,7 @@ function progLists(){const all=[...(S.ideias||[])].filter(ofPodeVer);return{
  cot:all.filter(i=>papelOf(i)=='cotidiana').sort((x,y)=>String(x.titulo||'').localeCompare(String(y.titulo||''),'pt'))
 }}
 function progFechar(){const o=$('#progbox');if(o)o.remove()}
-function progFaixas(){return peGradeData().faixas.map((f,i)=>({i,f})).filter(({f})=>f.dias||f.what||f.src||peHoras(f.horas).length||f.src2||peHoras(f.horas2).length||f.where)}
+function progFaixas(){return peFaixasEfetivas().map((f,i)=>({i,f})).filter(({f})=>f.dias||f.what||f.src||peHoras(f.horas).length||f.src2||peHoras(f.horas2).length||f.where)}
 function progFaixaHTML(f){const chips=s=>peHoras(s).map(x=>`<p class=proghs contenteditable="true">${esc(x)}</p>`).join('');const col=(src,h)=>{const c=chips(h);if(!src&&!c)return '';const p=pePartes(src);const tit=p.tit?`<p class=progtit contenteditable="true">${esc(p.tit)}</p>`:'';const corpo=p.corpo?`<p contenteditable="true">${esc(p.corpo)}</p>`:'';return `<div class=progcol>${tit}${corpo}${c}</div>`};const c1=col(f.src,f.horas),c2=col(f.src2,f.horas2);const mid=c2?`<div class=progdupla>${c1}${c2}</div>`:(c1||'');const per=pePeriodo(f.dias);return `<article class=proggrade><h3 contenteditable="true">${per?esc(per)+' · ':''}${esc(f.dias||'O que oferecemos')}</h3><div>${f.what?`<p class=progwhat contenteditable="true">${esc(f.what)}</p>`:''}${mid}${f.where?`<p class=progwhere contenteditable="true">${esc(f.where)}</p>`:''}</div></article>`}
 function progGradeHTML(faixas,intro){if(!faixas||!faixas.length)return '';const introHtml=intro?`<p class=hint contenteditable="true">${esc(intro)}</p>`:'';return `<h2 contenteditable="true">O que oferecemos</h2>${introHtml}${faixas.map(progFaixaHTML).join('')}`}
 function progAbrir(){progFechar();const {apl,cot}=progLists(),faixas=progFaixas();
@@ -2915,7 +3006,7 @@ function progHTML(apl,cot,faixas,intro){
  return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Programa Educativo Letras &amp; Filetes</title><link href="https://fonts.googleapis.com/css2?family=Bevan&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet"><style>'+progPrintCSS()+'</style></head><body><div class=noprint><p>Corrija os textos nesta página. A alteração fica só neste documento e não muda a ficha.</p><button type=button onclick="print()">Salvar como PDF</button></div><div class=prog-sheet>'+relLogos()+'<p class=eye contenteditable="true">Mediação Cultural | Educativo Sesc</p><h1 contenteditable="true">Programa Educativo Letras &amp; Filetes</h1><p class=sub contenteditable="true">Sesc Piracicaba · '+esc(new Date().toLocaleDateString('pt-BR'))+'</p>'+body+'</div></body></html>';
 }
 function progEncaixar(w){if(!w||!w.document)return;[...w.document.images].forEach(progFitFoto)}
-function progGerar(){const box=$('#progbox');if(!box)return;const ids=[...box.querySelectorAll('[data-prog]:checked')].map(x=>x.dataset.prog);const marca=new Set([...box.querySelectorAll('[data-progfaixa]:checked')].map(x=>+x.dataset.progfaixa));const g=peGradeData(),faixas=(g.faixas||[]).filter((f,i)=>marca.has(i));if(!ids.length&&!faixas.length)return toast('Marque ao menos uma oficina, ativação ou a seção O que oferecemos');
+function progGerar(){const box=$('#progbox');if(!box)return;const ids=[...box.querySelectorAll('[data-prog]:checked')].map(x=>x.dataset.prog);const marca=new Set([...box.querySelectorAll('[data-progfaixa]:checked')].map(x=>+x.dataset.progfaixa));const faixas=peFaixasEfetivas().filter((f,i)=>marca.has(i));if(!ids.length&&!faixas.length)return toast('Marque ao menos uma oficina, ativação ou a seção O que oferecemos');
  const by=Object.fromEntries((S.ideias||[]).map(i=>[i.id,i]));
  const sel=ids.map(id=>by[id]).filter(Boolean),apl=sel.filter(i=>papelOf(i)=='aplicar'),cot=sel.filter(i=>papelOf(i)=='cotidiana');
  if(!apl.length&&!cot.length&&!faixas.length)return toast('Marque ao menos uma oficina, ativação ou a seção O que oferecemos');
