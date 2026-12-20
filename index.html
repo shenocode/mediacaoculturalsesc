@@ -2764,11 +2764,12 @@ function ooAplicarOverrides(mes,overrides){
   return {...mes,padroes,oficinas:(mes.oficinas||[]).map(of=>porId[of.id]?{...of,...porId[of.id],datas:of.datas}:of)};
 }
 // Ocultar tabelas por mês: só exibição, não apaga grade nem cadastro.
-// Estado em config/programa.tabelasOcultas['2027-01']=true.
-function ooTabelasOcultas(ocultas,chave){return !!(ocultas&&typeof ocultas==='object'&&ocultas[chave])}
+// Padrão: tabelas ocultas. Estado em config/programa.tabelasOcultas:
+// ausente ou true = ocultas; false explícito = mostrar neste mês.
+function ooTabelasOcultas(ocultas,chave){return !(ocultas&&typeof ocultas==='object'&&ocultas[chave]===false)}
 function ooAlternarTabelas(ocultas,chave){
   const novo={...(ocultas&&typeof ocultas==='object'?ocultas:{})};
-  if(novo[chave])delete novo[chave];else novo[chave]=true;
+  novo[chave]=!ooTabelasOcultas(novo,chave);
   return novo;
 }
 // Mês exibido em “O que oferecemos”: a escolha salva na sessão vence; senão o

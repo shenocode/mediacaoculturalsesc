@@ -252,16 +252,19 @@ const cssCz = ctxCz.ooCartazCSS();
 assert.ok(cssCz.includes('@page{size:A4 portrait') && cssCz.includes('.bar{display:none}'), 'PDF A4 retrato sem barra de instruções');
 assert.ok(cssCz.includes('grid-template-columns:1fr 1fr'), 'cards em grade de 2 colunas');
 
-// ocultar/mostrar tabelas por mês: só exibição, sem apagar grade nem cards
-assert.equal(ctx.ooTabelasOcultas({}, '2027-01'), false, 'tabelas visíveis por padrão');
-assert.equal(ctx.ooTabelasOcultas({ '2027-01': true }, '2027-01'), true, 'janeiro oculto quando marcado');
-assert.equal(ctx.ooTabelasOcultas({ '2027-01': true }, '2027-02'), false, 'ocultar é por mês');
-assert.equal(ctx.ooTabelasOcultas(null, '2027-01'), false, 'sem estado salvo, visível');
-const ocultas1 = norm(ctx.ooAlternarTabelas({}, '2027-01'));
-assert.deepEqual(ocultas1, { '2027-01': true }, 'ocultar grava a preferência do mês');
-assert.deepEqual(norm(ctx.ooAlternarTabelas(ocultas1, '2027-01')), {}, 'mostrar desfaz a preferência');
-assert.deepEqual(norm(ctx.ooAlternarTabelas(ocultas1, '2027-02')), { '2027-01': true, '2027-02': true },
-  'ocultar outro mês não mexe no anterior');
+// ocultar/mostrar tabelas por mês: ocultas por padrão, só exibição,
+// sem apagar grade nem cards
+assert.equal(ctx.ooTabelasOcultas({}, '2027-01'), true, 'tabelas ocultas por padrão');
+assert.equal(ctx.ooTabelasOcultas(null, '2027-01'), true, 'sem estado salvo, ocultas');
+assert.equal(ctx.ooTabelasOcultas({ '2027-01': true }, '2027-01'), true, 'true já salvo continua oculto');
+assert.equal(ctx.ooTabelasOcultas({ '2027-01': false }, '2027-01'), false, 'false explícito mostra neste mês');
+assert.equal(ctx.ooTabelasOcultas({ '2027-01': false }, '2027-02'), true, 'mostrar é por mês; outro mês segue oculto');
+const mostrarJan = norm(ctx.ooAlternarTabelas({}, '2027-01'));
+assert.deepEqual(mostrarJan, { '2027-01': false }, 'mostrar grava false explícito');
+assert.deepEqual(norm(ctx.ooAlternarTabelas(mostrarJan, '2027-01')), { '2027-01': true },
+  'ocultar de novo volta ao padrão');
+assert.deepEqual(norm(ctx.ooAlternarTabelas(mostrarJan, '2027-02')), { '2027-01': false, '2027-02': false },
+  'mostrar outro mês não mexe no anterior');
 for (const marca of ['data-oo-tabelas=', "'Mostrar tabelas':'Ocultar tabelas'", 'ooAlternarTabelasMes',
   'tabelasOcultas', 'aria-pressed="${ocultas?']) {
   assert.ok(index.includes(marca), 'ocultar tabelas contém ' + marca);
