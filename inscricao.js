@@ -99,8 +99,20 @@
   function normTema(t) {
     return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   }
+  /* Tema manual antigo costuma trazer a faixa etária no fim, entre parênteses
+     ("Kit de cartões postais (a partir de 14 anos)"). Para casar com o título
+     da oficina, compara-se o tema-base, sem esses sufixos. */
+  function temaBase(t) {
+    return String(t || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function faixaDoTema(t) {
+    var m = String(t || '').match(/\(([^)]*(?:anos|livre|fam[íi]lia)[^)]*)\)/i);
+    if (!m) return '';
+    var f = m[1].replace(/\s+/g, ' ').trim();
+    return f.charAt(0).toUpperCase() + f.slice(1);
+  }
   function temaSemelhante(a, b) {
-    var x = normTema(a), y = normTema(b);
+    var x = normTema(temaBase(a)), y = normTema(temaBase(b));
     if (!x || !y) return false;
     if (x === y) return true;
     return Math.min(x.length, y.length) >= 8 && (x.indexOf(y) >= 0 || y.indexOf(x) >= 0);
@@ -141,42 +153,79 @@
     return {
       titulo: String((i && i.titulo) || '').trim(),
       capa: capa,
-      sinopse: String((i && i.sinopse) || '').trim().slice(0, 700),
+      /* Nem toda oficina tem o campo Sinopse preenchido: o painel usa
+         sinopse || apres || desc (ooResumo). Sem esse fallback, o card
+         público fica sem descrição mesmo com a apresentação cadastrada. */
+      sinopse: String((i && (i.sinopse || i.apres || i.desc)) || '').replace(/\s+/g, ' ').trim().slice(0, 700),
       faixa: faixa,
       local: String((i && i.espaco) || '').trim()
     };
   }
   function agruparOficinas(sessoes, oficinas) {
     oficinas = oficinas || {};
-    var grupos = [], porChave = {};
-    (sessoes || []).filter(function (s) { return s && s.data && s.id; })
-      .slice().sort(function (a, b) { return (a.data + a.inicio).localeCompare(b.data + b.inicio); })
-      .forEach(function (s) {
-        var chave = s.ideiaId ? 'of:' + s.ideiaId : 'tema:' + (normTema(s.tema) || 'mediacao-oficina');
-        var g = porChave[chave];
-        if (!g) {
-          var meta = s.ideiaId ? (oficinas[s.ideiaId] || {}) : {};
-          g = porChave[chave] = {
-            chave: chave, ideiaId: s.ideiaId || '',
-            titulo: meta.titulo || String(s.tema || '').trim() || 'Mediação + Oficina',
-            capa: meta.capa || '', sinopse: meta.sinopse || '',
-            faixa: meta.faixa || '', local: meta.local || '',
-            sessoes: [], dias: []
-          };
-          grupos.push(g);
-        }
-        g.sessoes.push(s);
-        var dia = g.dias.find(function (d) { return d.data === s.data; });
-        if (!dia) { dia = { data: s.data, sessoes: [] }; g.dias.push(dia); }
-        dia.sessoes.push(s);
-      });
+    var grupos = [], porChave = {}, porTemaBase = {};
+    var lista = (sessoes || []).filter(function (s) { return s && s.data && s.id; })
+      .slice().sort(function (a, b) { return (a.data + a.inicio).localeCompare(b.data + b.inicio); });
+    function novoGrupo(chave, ideiaId, meta, temaManual) {
+      var g = porChave[chave] = {
+        chave: chave, ideiaId: ideiaId || '',
+        titulo: (meta && meta.titulo) || temaBase(temaManual) || 'Mediação + Oficina',
+        capa: (meta && meta.capa) || '', sinopse: (meta && meta.sinopse) || '',
+        faixa: (meta && meta.faixa) || faixaDoTema(temaManual), local: (meta && meta.local) || '',
+        sessoes: [], dias: []
+      };
+      grupos.push(g);
+      var base = normTema(temaBase(g.titulo));
+      if (base && !porTemaBase[base]) porTemaBase[base] = g;
+      return g;
+    }
+    function porSessao(g, s) {
+      /* Mesmo dia+início duas vezes no card (manual antiga + automática):
+         mostra uma opção só, preferindo a vinculada, somando as usadas
+         para a contagem de vagas não subestimar. O id escondido continua
+         existindo na configuração; a sincronização limpa a duplicada. */
+      var igual = g.sessoes.find(function (x) { return x.data === s.data && x.inicio === s.inicio; });
+      if (igual) {
+        var manter = igual.ideiaId ? igual : s;
+        var outra = manter === igual ? s : igual;
+        var fundida = Object.assign({}, manter, { usadas: (+manter.usadas || 0) + (+outra.usadas || 0) });
+        if (!(+fundida.vagas > 0) && +outra.vagas > 0) fundida.vagas = outra.vagas;
+        g.sessoes[g.sessoes.indexOf(igual)] = fundida;
+        var diaIgual = g.dias.find(function (d) { return d.data === s.data; });
+        if (diaIgual) diaIgual.sessoes[diaIgual.sessoes.indexOf(igual)] = fundida;
+        return;
+      }
+      g.sessoes.push(s);
+      var dia = g.dias.find(function (d) { return d.data === s.data; });
+      if (!dia) { dia = { data: s.data, sessoes: [] }; g.dias.push(dia); }
+      dia.sessoes.push(s);
+    }
+    /* Primeiro as vinculadas, para a manual de mesmo tema-base cair no card
+       da oficina (com foto/sinopse) em vez de abrir um card duplicado. */
+    lista.filter(function (s) { return s.ideiaId; }).forEach(function (s) {
+      var g = porChave['of:' + s.ideiaId] || novoGrupo('of:' + s.ideiaId, s.ideiaId, oficinas[s.ideiaId] || {}, s.tema);
+      porSessao(g, s);
+    });
+    lista.filter(function (s) { return !s.ideiaId; }).forEach(function (s) {
+      var base = normTema(temaBase(s.tema));
+      var g = (base && porTemaBase[base]) ||
+        porChave['tema:' + (base || 'mediacao-oficina')] ||
+        novoGrupo('tema:' + (base || 'mediacao-oficina'), '', null, s.tema);
+      if (!g.faixa) g.faixa = faixaDoTema(s.tema);
+      porSessao(g, s);
+    });
+    grupos.forEach(function (g) {
+      g.sessoes.sort(function (a, b) { return (a.data + a.inicio).localeCompare(b.data + b.inicio); });
+      g.dias.sort(function (a, b) { return a.data.localeCompare(b.data); });
+      g.dias.forEach(function (d) { d.sessoes.sort(function (a, b) { return a.inicio.localeCompare(b.inicio); }); });
+    });
     grupos.sort(function (a, b) {
       return (a.sessoes[0].data + a.sessoes[0].inicio).localeCompare(b.sessoes[0].data + b.sessoes[0].inicio) ||
         a.titulo.localeCompare(b.titulo, 'pt');
     });
     return grupos;
   }
-  function sincronizarSessoes(atuais, ideias, hoje, oficinasAtuais) {
+  function sincronizarSessoes(atuais, ideias, hoje, oficinasAtuais, idsComInscricao) {
     var desejadas = [];
     (ideias || []).forEach(function (i) { desejadas = desejadas.concat(sessoesDaOficina(i, hoje)); });
     var chave = function (s) { return (s.ideiaId || '') + '|' + s.data + '|' + s.inicio; };
@@ -203,12 +252,33 @@
       if (ix >= 0) { resultado[ix] = Object.assign({}, d, { id: resultado[ix].id }); adotou++; }
       else { resultado.push(d); entrou++; }
     });
+    /* Manual antiga no mesmo dia+início de uma sessão já vinculada (a adoção
+       não a pegou porque a desejada já estava consumida): é duplicada da
+       mesma oficina e sai da configuração. Se só ela tem inscrição, o id
+       dela passa para a sessão vinculada, para não órfão de inscrição. */
+    var comInscricao = {};
+    (idsComInscricao || []).forEach(function (id) { comInscricao[id] = true; });
+    var duplicadas = 0;
+    resultado = resultado.filter(function (s) {
+      if (s.ideiaId || s.data < hoje) return true;
+      var d = desejadas.find(function (x) {
+        return x.data === s.data && x.inicio === s.inicio && temaSemelhante(s.tema, x.tema);
+      });
+      if (!d) return true;
+      var vinculada = resultado.find(function (x) {
+        return x.ideiaId === d.ideiaId && x.data === d.data && x.inicio === d.inicio;
+      });
+      if (!vinculada) return true;
+      duplicadas++;
+      if (comInscricao[s.id] && !comInscricao[vinculada.id]) vinculada.id = s.id;
+      return false;
+    });
     var oficinas = {};
     (ideias || []).forEach(function (i) {
       if (i && i.id && desejadas.some(function (d) { return d.ideiaId === i.id; })) oficinas[i.id] = metaOficina(i);
     });
     return {
-      sessoes: resultado, oficinas: oficinas, entrou: entrou, saiu: saiu, adotou: adotou,
+      sessoes: resultado, oficinas: oficinas, entrou: entrou, saiu: saiu, adotou: adotou, duplicadas: duplicadas,
       mudou: JSON.stringify(resultado) !== JSON.stringify(atuais || []) ||
         JSON.stringify(oficinas) !== JSON.stringify(oficinasAtuais || {})
     };
@@ -686,7 +756,10 @@
     var agora = new Date();
     var hoje = agora.getFullYear() + '-' + String(agora.getMonth() + 1).padStart(2, '0') + '-' + String(agora.getDate()).padStart(2, '0');
     var lista = ideias || (API.ideias ? API.ideias() : []);
-    var r = sincronizarSessoes(cfg.sessoes || [], lista || [], hoje, cfg.oficinas || {});
+    var idsComInscricao = (API.lista ? API.lista() : [])
+      .filter(function (i) { return i && i.sessao && i.status !== 'cancelada'; })
+      .map(function (i) { return i.sessao; });
+    var r = sincronizarSessoes(cfg.sessoes || [], lista || [], hoje, cfg.oficinas || {}, idsComInscricao);
     if (!r.mudou) return r;
     var banco = db();
     if (!banco) return r;
@@ -701,6 +774,7 @@
         if (r.entrou) partes.push(r.entrou + (r.entrou === 1 ? ' sessão entrou' : ' sessões entraram'));
         if (r.adotou) partes.push(r.adotou + (r.adotou === 1 ? ' sessão manual foi vinculada' : ' sessões manuais foram vinculadas'));
         if (r.saiu) partes.push(r.saiu + (r.saiu === 1 ? ' sessão saiu' : ' sessões saíram'));
+        if (r.duplicadas) partes.push(r.duplicadas + (r.duplicadas === 1 ? ' duplicada foi removida' : ' duplicadas foram removidas'));
         if (!partes.length) partes.push('sessões atualizadas');
         avisar('Inscrição automática: ' + partes.join(', ') + ' no formulário.');
       }
