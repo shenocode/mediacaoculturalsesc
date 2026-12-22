@@ -277,7 +277,7 @@ vm.runInNewContext(index.slice(ini, fim) + '\n' + index.slice(iniCz, fimCz) +
 // ATIVIDADES "ENTRE LETRAS&FILETES", mês grande, GRÁTIS), semana e fim de semana juntos
 const folhasJan = ctxCz.ooCartazMes(jan, ctx.ooCartazesMes(jan));
 assert.equal((folhasJan.match(/class=cz-card>/g) || []).length, 6, 'os 6 cards do mês na mesma sequência');
-assert.equal((folhasJan.match(/<article class=sheet>/g) || []).length, 2, 'paginação de 4 cards por folha A4');
+assert.equal((folhasJan.match(/<article class=sheet>/g) || []).length, 3, 'paginação de 2 cards altos por folha A4 (6 oficinas = 3 folhas)');
 assert.ok(folhasJan.includes('LETRAS &amp; FILETES') && folhasJan.includes('SESC PIRACICABA'), 'faixa vermelha do topo');
 assert.ok(folhasJan.includes('ATIVIDADES "ENTRE LETRAS&amp;FILETES"'), 'kicker do cabeçalho');
 assert.ok(folhasJan.includes('>JANEIRO<'), 'mês em fonte filete grande');
@@ -289,6 +289,8 @@ assert.ok(folhasJan.indexOf('Colagem cotidiana') < folhasJan.indexOf('Kit de car
   'card de fim de semana e de semana na mesma folha, por ordem de data');
 assert.ok(folhasJan.includes('cz-foto') && folhasJan.includes('https://exemplo.test/kit.jpg'), 'foto da capa no card');
 assert.ok(folhasJan.includes('cz-semfoto'), 'sem capa vira bloco colorido com o nome');
+assert.ok(folhasJan.includes('cz-foto-wrap') && folhasJan.includes('class="cz-tag cz-faixa"'), 'faixa etária como selo sobre a foto');
+assert.ok(!folhasJan.includes('cz-pill') && !folhasJan.includes('cz-meta'), 'sem pill de faixa no corpo do card');
 assert.ok(folhasJan.indexOf('cz-foto') < folhasJan.indexOf('Composições com recortes'), 'descrição abaixo da foto');
 assert.ok(folhasJan.includes('Terças e quintas') && folhasJan.includes('5, 7, 12, 14, 19, 21, 26 e 28 de janeiro'), 'dias e datas do mês no card');
 assert.ok(folhasJan.includes('Sábados e domingos'), 'dias do fim de semana no card');
@@ -306,18 +308,19 @@ for (const trecho of ['cz-kicker', 'cz-sub', 'cz-dias', 'cz-datas', 'cz-hora', '
   assert.ok(folhasJan.includes(trecho), 'cartaz contém ' + trecho);
 }
 // QR fixo da inscrição já vem embutido (data URI) no rodapé de cada folha, sem espaço reservado
-assert.ok((folhasJan.match(/src="data:image\/png;base64,[A-Za-z0-9+/=]{1000,}"/g) || []).length >= 2, 'QR padrão embutido no rodapé das folhas');
+assert.ok((folhasJan.match(/src="data:image\/png;base64,[A-Za-z0-9+/=]{1000,}"/g) || []).length >= 3, 'QR padrão embutido no rodapé de cada folha');
 assert.ok(!folhasJan.includes('QR<br>inscrição'), 'sem placeholder de QR');
-// muitas oficinas degradam para folhas adicionais de 4 cards, sem apertar
+// muitas oficinas degradam para folhas adicionais de 2 cards, sem apertar
 const dadosJan = ctx.ooCartazesMes(jan);
 const muitas = { ...dadosJan, oficinas: Array.from({ length: 9 }, (_, k) => ({ ...dadosJan.oficinas[k % 6], id: 'm' + k })) };
-assert.equal((ctxCz.ooCartazMes(jan, muitas).match(/<article class=sheet>/g) || []).length, 3, '9 oficinas viram 3 folhas de até 4 cards');
+assert.equal((ctxCz.ooCartazMes(jan, muitas).match(/<article class=sheet>/g) || []).length, 5, '9 oficinas viram 5 folhas de até 2 cards');
 const cssCz = ctxCz.ooCartazCSS();
 assert.ok(cssCz.includes('@page{size:A4 portrait') && cssCz.includes('.bar{display:none}'), 'PDF A4 retrato sem barra de instruções');
 assert.ok(cssCz.includes('grid-template-columns:1fr 1fr'), 'cards em grade de 2 colunas');
-assert.ok(cssCz.includes('.cz-foto{flex:none;width:100%;height:19cqw'), 'foto do card bem maior (~40% do card)');
-assert.ok(index.includes("ooSinopseCartaz(of.sinopse||of.descricaoBreve||'',200)"), 'sinopse breve do card a partir do cadastro');
-assert.ok(cssCz.includes('.cz-desc{flex:1;min-height:0;overflow:hidden;margin:0;font-size:1.8cqw'), 'sinopse em fonte menor, foto grande mantida');
+assert.ok(cssCz.includes('.cz-foto{width:100%;height:38cqw'), 'foto grande no card alto de 2 por folha');
+assert.ok(cssCz.includes('.cz-tag{position:absolute'), 'selo posicionado sobre a imagem');
+assert.ok(index.includes("ooSinopseCartaz(of.sinopseCompleta||of.sinopse||of.descricaoBreve||'',260)"), 'sinopse completa do cadastro no card alto');
+assert.ok(cssCz.includes('.cz-desc{flex:1;min-height:0;overflow:hidden;margin:0;font-size:2.05cqw'), 'sinopse legível no card alto');
 // sinopse breve: poucas linhas completas, nunca corte no meio da frase
 const sinLonga = 'A oficina propõe explorar a escrita bordada como desenho e memória afetiva. Cada participante cria uma palavra bordada em tecido, aprendendo pontos básicos e compondo cores e texturas. Ao final, a peça pode virar quadro, flâmula ou presente.';
 const sinBreve = ctxCz.ooSinopseCartaz(sinLonga, 200);
@@ -329,8 +332,9 @@ assert.equal(ctxCz.ooSinopseCartaz('', 200), '', 'sem sinopse no cadastro, card 
 const semPonto = ctxCz.ooSinopseCartaz('palavra '.repeat(60).trim(), 200);
 assert.ok(semPonto.length <= 201 && semPonto.endsWith('.') && !semPonto.endsWith('palavra…'), 'frase única longa fecha sem palavra solta');
 // no card renderizado, a sinopse breve aparece completa (não o corte de 90 caracteres)
-const folhasSin = ctxCz.ooCartazMes(fev, { oficinas: [{ id: 's1', titulo: 'Letras bordadas', sinopse: sinLonga, faixa: '+16', datas: ['2027-02-20', '2027-02-21'], horarios: [{ rotulo: '10 às 12h' }], capa: '' }], nota: '' });
-assert.ok(folhasSin.includes(sinBreve), 'card do cartaz mostra a sinopse breve completa');
+const folhasSin = ctxCz.ooCartazMes(fev, { oficinas: [{ id: 's1', titulo: 'Letras bordadas', sinopseCompleta: sinLonga, faixa: '+16', datas: ['2027-02-20', '2027-02-21'], horarios: [{ rotulo: '10 às 12h' }], capa: '' }], nota: '' });
+assert.ok(sinLonga.length <= 260 && folhasSin.includes(sinLonga), 'card alto mostra a sinopse inteira, sem corte');
+assert.ok(folhasSin.includes('class="cz-tag cz-faixa" contenteditable="true">+16<'), 'selo da faixa sobre a foto no card');
 
 // ocultar/mostrar tabelas por mês: ocultas por padrão, só exibição,
 // sem apagar grade nem cards
