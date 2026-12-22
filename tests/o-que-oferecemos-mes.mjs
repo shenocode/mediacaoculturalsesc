@@ -272,7 +272,7 @@ const ctxCz = {
   location: { origin: 'https://exemplo.test' }
 };
 vm.runInNewContext(index.slice(ini, fim) + '\n' + index.slice(iniCz, fimCz) +
-  '\nthis.ooCartazMes=ooCartazMes;this.ooCartazCSS=ooCartazCSS;', ctxCz);
+  '\nthis.ooCartazMes=ooCartazMes;this.ooCartazCSS=ooCartazCSS;this.ooSinopseCartaz=ooSinopseCartaz;', ctxCz);
 // folha única do mês: cabeçalho no modelo da supervisão (faixa vermelha,
 // ATIVIDADES "ENTRE LETRAS&FILETES", mês grande, GRÁTIS), semana e fim de semana juntos
 const folhasJan = ctxCz.ooCartazMes(jan, ctx.ooCartazesMes(jan));
@@ -316,7 +316,21 @@ const cssCz = ctxCz.ooCartazCSS();
 assert.ok(cssCz.includes('@page{size:A4 portrait') && cssCz.includes('.bar{display:none}'), 'PDF A4 retrato sem barra de instruções');
 assert.ok(cssCz.includes('grid-template-columns:1fr 1fr'), 'cards em grade de 2 colunas');
 assert.ok(cssCz.includes('.cz-foto{flex:none;width:100%;height:19cqw'), 'foto do card bem maior (~40% do card)');
-assert.ok(index.includes("ooResumo({sinopse:of.descricaoBreve||of.sinopse||''},90)"), 'sinopse do card mais curta');
+assert.ok(index.includes("ooSinopseCartaz(of.sinopse||of.descricaoBreve||'',200)"), 'sinopse breve do card a partir do cadastro');
+assert.ok(cssCz.includes('.cz-desc{flex:1;min-height:0;overflow:hidden;margin:0;font-size:1.8cqw'), 'sinopse em fonte menor, foto grande mantida');
+// sinopse breve: poucas linhas completas, nunca corte no meio da frase
+const sinLonga = 'A oficina propõe explorar a escrita bordada como desenho e memória afetiva. Cada participante cria uma palavra bordada em tecido, aprendendo pontos básicos e compondo cores e texturas. Ao final, a peça pode virar quadro, flâmula ou presente.';
+const sinBreve = ctxCz.ooSinopseCartaz(sinLonga, 200);
+assert.ok(sinBreve.length <= 200 && sinBreve.endsWith('.'), 'sinopse longa resumida dentro do limite, fechando a frase');
+assert.ok(sinLonga.startsWith(sinBreve), 'sinopse breve é trecho fiel do cadastro');
+assert.ok(!sinBreve.includes('…'), 'sem reticências de corte no meio da frase');
+assert.equal(ctxCz.ooSinopseCartaz('Composições com recortes.', 200), 'Composições com recortes.', 'sinopse curta entra inteira');
+assert.equal(ctxCz.ooSinopseCartaz('', 200), '', 'sem sinopse no cadastro, card sem sinopse inventada');
+const semPonto = ctxCz.ooSinopseCartaz('palavra '.repeat(60).trim(), 200);
+assert.ok(semPonto.length <= 201 && semPonto.endsWith('.') && !semPonto.endsWith('palavra…'), 'frase única longa fecha sem palavra solta');
+// no card renderizado, a sinopse breve aparece completa (não o corte de 90 caracteres)
+const folhasSin = ctxCz.ooCartazMes(fev, { oficinas: [{ id: 's1', titulo: 'Letras bordadas', sinopse: sinLonga, faixa: '+16', datas: ['2027-02-20', '2027-02-21'], horarios: [{ rotulo: '10 às 12h' }], capa: '' }], nota: '' });
+assert.ok(folhasSin.includes(sinBreve), 'card do cartaz mostra a sinopse breve completa');
 
 // ocultar/mostrar tabelas por mês: ocultas por padrão, só exibição,
 // sem apagar grade nem cards
