@@ -273,12 +273,16 @@ const ctxCz = {
 };
 vm.runInNewContext(index.slice(ini, fim) + '\n' + index.slice(iniCz, fimCz) +
   '\nthis.ooCartazMes=ooCartazMes;this.ooCartazCSS=ooCartazCSS;', ctxCz);
-// folha única do mês: título ATIVIDADES DE <MÊS>, semana e fim de semana juntos
+// folha única do mês: cabeçalho no modelo da supervisão (faixa vermelha,
+// ATIVIDADES "ENTRE LETRAS&FILETES", mês grande, GRÁTIS), semana e fim de semana juntos
 const folhasJan = ctxCz.ooCartazMes(jan, ctx.ooCartazesMes(jan));
 assert.equal((folhasJan.match(/class=cz-card>/g) || []).length, 6, 'os 6 cards do mês na mesma sequência');
 assert.equal((folhasJan.match(/<article class=sheet>/g) || []).length, 2, 'paginação de 4 cards por folha A4');
-assert.ok(folhasJan.includes('ATIVIDADES DE JANEIRO'), 'título ATIVIDADES DE <MÊS>');
-assert.ok(folhasJan.includes('Exposição Letras &amp; Filetes · Grátis · Acessível'), 'subtítulo editável');
+assert.ok(folhasJan.includes('LETRAS &amp; FILETES') && folhasJan.includes('SESC PIRACICABA'), 'faixa vermelha do topo');
+assert.ok(folhasJan.includes('ATIVIDADES "ENTRE LETRAS&amp;FILETES"'), 'kicker do cabeçalho');
+assert.ok(folhasJan.includes('>JANEIRO<'), 'mês em fonte filete grande');
+assert.ok(folhasJan.includes('>GRÁTIS<'), 'GRÁTIS abaixo do mês');
+assert.ok(!folhasJan.includes('ATIVIDADES DE JANEIRO'), 'sem o título antigo');
 assert.ok(!folhasJan.includes('Oficinas de terça a sexta') && !folhasJan.includes('Atividades nos fins de semana'),
   'sem títulos de separação semana/fim de semana');
 assert.ok(folhasJan.indexOf('Colagem cotidiana') < folhasJan.indexOf('Kit de cartões postais'),
@@ -293,7 +297,7 @@ assert.ok((folhasJan.match(/class=cz-hora /g) || []).length >= 8, 'dois período
 assert.ok(folhasJan.includes('cz-nota') && folhasJan.includes('revezam os períodos da manhã e da tarde'), 'aviso de revezamento editável');
 // fevereiro: mesmo título com o mês certo
 const folhasFev = ctxCz.ooCartazMes(fev, ctx.ooCartazesMes(fev));
-assert.ok(folhasFev.includes('ATIVIDADES DE FEVEREIRO'), 'título de fevereiro');
+assert.ok(folhasFev.includes('>FEVEREIRO<'), 'mês de fevereiro no cabeçalho');
 assert.ok(folhasFev.includes('Confira dias e horários na inscrição.'), 'fim de semana sem revezamento: aviso simples editável');
 // tudo editável na prévia: título, subtítulo, card, dias, datas, horários, nota e rodapé
 assert.ok((folhasJan.match(/contenteditable="true"/g) || []).length >= 40, 'campos editáveis na prévia');
@@ -311,6 +315,8 @@ assert.equal((ctxCz.ooCartazMes(jan, muitas).match(/<article class=sheet>/g) || 
 const cssCz = ctxCz.ooCartazCSS();
 assert.ok(cssCz.includes('@page{size:A4 portrait') && cssCz.includes('.bar{display:none}'), 'PDF A4 retrato sem barra de instruções');
 assert.ok(cssCz.includes('grid-template-columns:1fr 1fr'), 'cards em grade de 2 colunas');
+assert.ok(cssCz.includes('.cz-foto{flex:none;width:100%;height:19cqw'), 'foto do card bem maior (~40% do card)');
+assert.ok(index.includes("ooResumo({sinopse:of.descricaoBreve||of.sinopse||''},90)"), 'sinopse do card mais curta');
 
 // ocultar/mostrar tabelas por mês: ocultas por padrão, só exibição,
 // sem apagar grade nem cards
