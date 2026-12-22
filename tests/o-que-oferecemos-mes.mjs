@@ -316,6 +316,7 @@ const muitas = { ...dadosJan, oficinas: Array.from({ length: 9 }, (_, k) => ({ .
 assert.equal((ctxCz.ooCartazMes(jan, muitas).match(/<article class=sheet>/g) || []).length, 5, '9 oficinas viram 5 folhas de até 2 cards');
 const cssCz = ctxCz.ooCartazCSS();
 assert.ok(cssCz.includes('@page{size:A4 portrait') && cssCz.includes('.bar{display:none}'), 'PDF A4 retrato sem barra de instruções');
+assert.ok(cssCz.includes('print-color-adjust:exact') && cssCz.includes('-webkit-print-color-adjust:exact'), 'PDF imprime cores de fundo (faixa vermelha, fundo bege, selo)');
 assert.ok(cssCz.includes('grid-template-columns:1fr 1fr'), 'cards em grade de 2 colunas');
 assert.ok(cssCz.includes('.cz-foto{width:100%;height:38cqw'), 'foto grande no card alto de 2 por folha');
 assert.ok(cssCz.includes('.cz-tag{position:absolute'), 'selo posicionado sobre a imagem');
