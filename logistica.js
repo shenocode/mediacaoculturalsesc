@@ -102,7 +102,7 @@
   var MESES_PADRAO = {
     '2027-01': [
       { hora: '09:00', fim: '10:30', rotulo: 'Mediação' },
-      { hora: '12:00', fim: '15:30', rotulo: 'Horário estendido — tour e atividade extra no Sesc, lanche e mediação' },
+      { hora: '12:00', fim: '15:00', rotulo: 'Horário estendido — tour e atividade extra no Sesc, lanche e mediação' },
       { hora: '15:00', fim: '16:30', rotulo: 'Mediação' },
       { hora: '18:00', fim: '19:30', rotulo: 'Mediação' }
     ]

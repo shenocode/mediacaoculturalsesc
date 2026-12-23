@@ -107,7 +107,7 @@ function toHH(mins: number) {
 const MESES_PADRAO: Record<string, SlotMes[]> = {
   "2027-01": [
     { hora: "09:00", fim: "10:30", rotulo: "Mediação" },
-    { hora: "12:00", fim: "15:30", rotulo: "Horário estendido — tour e atividade extra no Sesc, lanche e mediação" },
+    { hora: "12:00", fim: "15:00", rotulo: "Horário estendido — tour e atividade extra no Sesc, lanche e mediação" },
     { hora: "15:00", fim: "16:30", rotulo: "Mediação" },
     { hora: "18:00", fim: "19:30", rotulo: "Mediação" },
   ],
@@ -180,7 +180,7 @@ export function slotsDia(cfg: Cfg, dia: string): SlotMes[] {
 function horariosDia(cfg: Cfg, dia: string) {
   return slotsDia(cfg, dia).map((x) => x.hora);
 }
-// Duração própria do horário da grade do mês (ex.: estendido 12h–15h30 = 210).
+// Duração própria do horário da grade do mês (ex.: estendido 12h–15h = 180).
 export function durSlot(cfg: Cfg, dia: string, hora: string): number {
   const x = slotsDia(cfg, dia).find((y) => y.hora === hora);
   const ini = toMin(hora), fim = x ? toMin(x.fim) : null;
