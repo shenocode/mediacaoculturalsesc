@@ -32,7 +32,9 @@ export type Cfg = {
   margem: number;
   lotacao: number;
   grades: Record<string, string[]>;
+  meses: Record<string, SlotMes[]>;
 };
+export type SlotMes = { hora: string; fim: string; rotulo: string };
 export type Visita = {
   id: string;
   escola: string;
@@ -99,6 +101,43 @@ function toHH(mins: number) {
   return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 }
 
+// Grade especial de um mês (cardápio de janeiro/2027), igual à do painel:
+// vale para todos os dias do mês, salvo grade de um dia específico. Editável
+// em Gestão dos agendamentos > Grade de um mês; mês salvo vazio volta à geral.
+const MESES_PADRAO: Record<string, SlotMes[]> = {
+  "2027-01": [
+    { hora: "09:00", fim: "10:30", rotulo: "Mediação" },
+    { hora: "12:00", fim: "15:30", rotulo: "Horário estendido — tour e atividade extra no Sesc, lanche e mediação" },
+    { hora: "15:00", fim: "16:30", rotulo: "Mediação" },
+    { hora: "18:00", fim: "19:30", rotulo: "Mediação" },
+  ],
+};
+function normSlotsMes(lista: unknown): SlotMes[] | null {
+  if (!Array.isArray(lista)) return null;
+  const out: SlotMes[] = [], seen = new Set<string>();
+  for (const x of lista as Record<string, unknown>[]) {
+    const hora = String(x?.hora || "").trim(), fim = String(x?.fim || "").trim();
+    if (!horaOk(hora) || seen.has(hora)) continue;
+    seen.add(hora);
+    out.push({ hora, fim: horaOk(fim) && fim > hora ? fim : "", rotulo: String(x?.rotulo || "").trim().slice(0, 160) });
+  }
+  return out.sort((a, b) => a.hora.localeCompare(b.hora));
+}
+function mesesDe(raw: Record<string, unknown> | null): Record<string, SlotMes[]> {
+  const meses: Record<string, SlotMes[]> = {};
+  const salvo = raw?.meses && typeof raw.meses === "object" && !Array.isArray(raw.meses)
+    ? raw.meses as Record<string, unknown> : {};
+  for (const [mes, lista] of Object.entries(salvo)) {
+    if (!/^\d{4}-\d{2}$/.test(mes)) continue;
+    const slots = normSlotsMes(lista);
+    if (slots) meses[mes] = slots;
+  }
+  for (const mes of Object.keys(MESES_PADRAO)) {
+    if (!(mes in meses)) meses[mes] = normSlotsMes(MESES_PADRAO[mes]) || [];
+  }
+  return meses;
+}
+
 export function cfgDe(raw: Record<string, unknown> | null): Cfg {
   const lista = Array.isArray(raw?.horarios) ? raw!.horarios.map((h) => String(h || "").trim()).filter(horaOk) : [];
   const grades: Record<string, string[]> = {};
@@ -121,6 +160,7 @@ export function cfgDe(raw: Record<string, unknown> | null): Cfg {
     margem: clamp(raw?.margem, 0, 60, 10),
     lotacao: clamp(raw?.lotacao, 1, 80, 40),
     grades,
+    meses: mesesDe(raw),
   };
 }
 
@@ -131,8 +171,20 @@ function gradePadrao(): string[] {
   return o;
 }
 
+export function slotsDia(cfg: Cfg, dia: string): SlotMes[] {
+  if (cfg.grades[dia]?.length) return cfg.grades[dia].map((hora) => ({ hora, fim: "", rotulo: "" }));
+  const mes = String(dia || "").slice(0, 7);
+  if (mes && cfg.meses[mes]?.length) return cfg.meses[mes];
+  return cfg.horarios.map((hora) => ({ hora, fim: "", rotulo: "" }));
+}
 function horariosDia(cfg: Cfg, dia: string) {
-  return cfg.grades[dia]?.length ? cfg.grades[dia] : cfg.horarios;
+  return slotsDia(cfg, dia).map((x) => x.hora);
+}
+// Duração própria do horário da grade do mês (ex.: estendido 12h–15h30 = 210).
+export function durSlot(cfg: Cfg, dia: string, hora: string): number {
+  const x = slotsDia(cfg, dia).find((y) => y.hora === hora);
+  const ini = toMin(hora), fim = x ? toMin(x.fim) : null;
+  return ini != null && fim != null && fim > ini ? fim - ini : 0;
 }
 
 function texto(v: unknown, max: number) {
@@ -715,7 +767,9 @@ export async function calcularUm(
   foraDaLista = false,
   op: { estendida?: boolean; voltaLimite?: string; saidaSesc?: string } = {},
   durJanela = cfg.durPadrao,
+  durPropria = 0,
 ): Promise<Resultado> {
+  const durEfetiva = durPropria > 0 ? durPropria : cfg.durPadrao;
   const H = toMin(hora);
   if (H == null) return vazio({ motivo: "Escolha um horário da lista." });
   const lista = horariosDia(cfg, dia);
@@ -729,8 +783,8 @@ export async function calcularUm(
     return vazio({ motivo: "Esse horário já está reservado." });
   }
   if (transporte !== "Ônibus do Sesc") {
-    const fim = toHH(H + cfg.durPadrao);
-    return vazio({ ok: true, fim, duracao: cfg.durPadrao });
+    const fim = toHH(H + durEfetiva);
+    return vazio({ ok: true, fim, duracao: durEfetiva });
   }
   const n = Number(alunos);
   if (Number.isFinite(n) && n > cfg.lotacao) {
@@ -822,7 +876,7 @@ export async function calcularUm(
     return true;
   }
 
-  const cheio = H + cfg.durPadrao;
+  const cheio = H + durEfetiva;
   let retorno = cheio;
   let encurtada = false;
   if (!estendida) {
@@ -1018,7 +1072,7 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
     const inicio = toMin(hora || "");
     const dur = inicio != null && fim != null ? Math.max(JANELA_PUBLICA_MIN, fim - inicio) : JANELA_PUBLICA_MIN;
     // A decisão sobre a visita é independente da rota e usa o mesmo cruzamento do público.
-    const reservada = (h: string) => visitas.some((v) => v.id !== ignoreId && ocupaHorario(v, h, cfg.durPadrao, dur));
+    const reservada = (h: string) => visitas.some((v) => v.id !== ignoreId && ocupaHorario(v, h, cfg.durPadrao, Math.max(dur, durSlot(cfg, dia, h))));
     // Horários fora da grade continuam possíveis para a supervisão; "reservado" é uma exceção diferente.
     const foraGrade = papel === "supervisao" && body.foraGrade === true;
     let chave = "";
@@ -1026,7 +1080,7 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
       const { data: stored } = await admin.rpc("chave_mapa");
       if (typeof stored === "string") chave = stored.trim();
     }
-    const calcular = (h: string) => calcularUm(chave, cfg, visitas, dia, h, enderecos, alunos, transporte, ignoreId, foraGrade, opExt, dur);
+    const calcular = (h: string) => calcularUm(chave, cfg, visitas, dia, h, enderecos, alunos, transporte, ignoreId, foraGrade, opExt, Math.max(dur, durSlot(cfg, dia, h)), durSlot(cfg, dia, h));
     if (hora) {
       if (reservada(hora)) return json({ manualV1: true, estado: "visita_reservada" });
       const mesma = visitas.some((v) => v.id === ignoreId && v.hora === hora);
@@ -1074,13 +1128,15 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   if (typeof stored === "string") key = stored.trim();
 
   if (acao === "abrir") {
-    const lista = dia ? horariosDia(cfg, dia) : cfg.horarios;
+    const slots = dia ? slotsDia(cfg, dia) : cfg.horarios.map((hora) => ({ hora, fim: "", rotulo: "" }));
+    const lista = slots.map((x) => x.hora);
     const doDia = dia ? visitas.filter((v) => v.data === dia) : [];
     const durJanela = abrirPublico ? JANELA_PUBLICA_MIN : cfg.durPadrao;
+    const janela = (hora: string) => Math.max(durJanela, durSlot(cfg, dia, hora));
     return json({
       permanenciaEstendida: true,
-      horarios: lista.map((hora) => ({ hora, ocupado: doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao, durJanela)) })),
-      disponiveis: lista.filter((hora) => !doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao, durJanela))),
+      horarios: slots.map((x) => ({ hora: x.hora, fim: x.fim, rotulo: x.rotulo, ocupado: doDia.some((v) => ocupaHorario(v, x.hora, cfg.durPadrao, janela(x.hora))) })),
+      disponiveis: lista.filter((hora) => !doDia.some((v) => ocupaHorario(v, hora, cfg.durPadrao, janela(hora)))),
       durPadrao: cfg.durPadrao,
       durMin: cfg.durMin,
       margem: cfg.margem,
@@ -1215,13 +1271,13 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   if (acao === "viaveis") {
     const listaV = horariosDia(cfg, dia);
     const doDiaV = visitas.filter((v) => v.data === dia);
-    const livresV = listaV.filter((h) => !doDiaV.some((v) => ocupaHorario(v, h, cfg.durPadrao, JANELA_PUBLICA_MIN)));
+    const livresV = listaV.filter((h) => !doDiaV.some((v) => ocupaHorario(v, h, cfg.durPadrao, Math.max(JANELA_PUBLICA_MIN, durSlot(cfg, dia, h)))));
     if (!enderecos.length) return json({ viaveis: livresV, calculado: false });
     const viaveis: string[] = [];
     const inviaveis: Record<string, string> = {};
     let calculado = true;
     for (const h of livresV) {
-      const r = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, "Ônibus do Sesc", "", false, opExt, JANELA_PUBLICA_MIN);
+      const r = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, "Ônibus do Sesc", "", false, opExt, Math.max(JANELA_PUBLICA_MIN, durSlot(cfg, dia, h)), durSlot(cfg, dia, h));
       if (r.ok) viaveis.push(h);
       else if (r.pendente) { viaveis.push(h); calculado = false; }
       else inviaveis[h] = r.motivo || "O ônibus não chega a tempo neste horário.";
@@ -1233,13 +1289,13 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
   const foraDaLista = acao === "calcular" && body.horarioLivre === true
     ? await horarioLivreSupervisao(admin, req)
     : false;
-  const durJanela = acao === "enviar" ? JANELA_PUBLICA_MIN : cfg.durPadrao;
-  const resultado = await calcularUm(key, cfg, visitas, dia, hora, enderecos, alunos, transporte, ignoreId, foraDaLista, opExt, durJanela);
+  const durJanela = Math.max(acao === "enviar" ? JANELA_PUBLICA_MIN : cfg.durPadrao, durSlot(cfg, dia, hora));
+  const resultado = await calcularUm(key, cfg, visitas, dia, hora, enderecos, alunos, transporte, ignoreId, foraDaLista, opExt, durJanela, durSlot(cfg, dia, hora));
   const alternativas: string[] = [];
   if (transporte === "Ônibus do Sesc" && !resultado.ok && !resultado.pendente) {
     for (const h of horariosDia(cfg, dia)) {
       if (h === hora) continue;
-      const alt = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, transporte, ignoreId, false, {}, durJanela);
+      const alt = await calcularUm(key, cfg, visitas, dia, h, enderecos, alunos, transporte, ignoreId, false, {}, Math.max(durJanela, durSlot(cfg, dia, h)), durSlot(cfg, dia, h));
       if (alt.ok) alternativas.push(h);
     }
   }

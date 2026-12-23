@@ -96,6 +96,40 @@
     if (n > max) n = max;
     return n;
   }
+  // Grade especial de um mês (cardápio de janeiro/2027): vale para todos os
+  // dias do mês, salvo grade de um dia específico. Editável em Gestão dos
+  // agendamentos > Grade de um mês; mês salvo vazio volta à lista geral.
+  var MESES_PADRAO = {
+    '2027-01': [
+      { hora: '09:00', fim: '10:30', rotulo: 'Mediação' },
+      { hora: '12:00', fim: '15:30', rotulo: 'Horário estendido — tour e atividade extra no Sesc, lanche e mediação' },
+      { hora: '15:00', fim: '16:30', rotulo: 'Mediação' },
+      { hora: '18:00', fim: '19:30', rotulo: 'Mediação' }
+    ]
+  };
+  function normSlotsMes(lista) {
+    if (!Array.isArray(lista)) return null;
+    var out = [], seen = {};
+    lista.forEach(function (x) {
+      var hora = normHora(x && x.hora), fim = normHora(x && x.fim);
+      if (!hora || seen[hora]) return;
+      seen[hora] = 1;
+      out.push({ hora: hora, fim: fim && fim > hora ? fim : '', rotulo: String((x && x.rotulo) || '').trim().slice(0, 160) });
+    });
+    return out.sort(function (a, b) { return a.hora.localeCompare(b.hora); });
+  }
+  function mesesDe(raw) {
+    var meses = {}, salvo = raw && raw.meses && typeof raw.meses === 'object' && !Array.isArray(raw.meses) ? raw.meses : {};
+    Object.keys(salvo).forEach(function (mes) {
+      if (!/^\d{4}-\d{2}$/.test(mes)) return;
+      var slots = normSlotsMes(salvo[mes]);
+      if (slots) meses[mes] = slots;
+    });
+    Object.keys(MESES_PADRAO).forEach(function (mes) {
+      if (!(mes in meses)) meses[mes] = normSlotsMes(MESES_PADRAO[mes]);
+    });
+    return meses;
+  }
   function cfgAtual() {
     var raw = API.cfg ? API.cfg() : {};
     raw = raw || {};
@@ -119,13 +153,25 @@
       margem: num(raw.margem, 10, 0, 60),
       lotacao: num(raw.lotacao, 40, 1, 80),
       grades: grades,
+      meses: mesesDe(raw),
       salvo: !!(raw.horarios || raw.enderecoSesc || raw.grades)
     };
   }
-  function listaDia(dia) {
+  function slotsDia(dia) {
     var c = cfgAtual();
-    if (dia && c.grades[dia] && c.grades[dia].length) return c.grades[dia].slice();
-    return c.horarios.slice();
+    if (dia && c.grades[dia] && c.grades[dia].length) return c.grades[dia].map(function (h) { return { hora: h, fim: '', rotulo: '' }; });
+    var mes = dia ? String(dia).slice(0, 7) : '';
+    if (mes && c.meses[mes] && c.meses[mes].length) return c.meses[mes].slice();
+    return c.horarios.map(function (h) { return { hora: h, fim: '', rotulo: '' }; });
+  }
+  function listaDia(dia) {
+    return slotsDia(dia).map(function (x) { return x.hora; });
+  }
+  function rotuloSlot(dia, hora, servidor) {
+    var x = (servidor || []).find(function (y) { return y && y.hora === hora && (y.fim || y.rotulo); })
+      || slotsDia(dia).find(function (y) { return y.hora === hora; });
+    if (!x || (!x.fim && !x.rotulo)) return hora;
+    return hora + (x.fim ? ' às ' + x.fim : '') + (x.rotulo ? ' — ' + x.rotulo : '');
   }
   function avisar(m) {
     if (API.toast) return API.toast(m);
@@ -1235,14 +1281,14 @@
   function painelCard() {
     var c = cfgAtual();
     if (supervision()) queueMicrotask(carregarAviso);
-    return '<h2 class=logsec>Gestão dos agendamentos</h2>' + calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: cada visita precisa caber inteira sem cruzar outra reserva, do início ao fim real dela (pode encostar: uma termina 14:30, a outra começa 14:30). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Com Repetir semanalmente e uma data em Até, a mesma grade vale para toda semana nesse dia da semana, da data escolhida até o fim. Uma visita já reservada não muda sozinha. Confira a ficha para ajustar o horário ou a logística.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><label class=chk><input type=checkbox name=repSem> Repetir semanalmente</label><label>Até<input name=repAte type=date></label><p class=mut data-rephint hidden></p><button class=btn data-repsave>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia data-repclear>Usar a lista geral neste dia</button></form><div id=logvisitas></div></section>';
+    return '<h2 class=logsec>Gestão dos agendamentos</h2>' + calendarioHtml() + '<h2 class=logsec>Configurações do sistema de agendamento</h2><section class="card" id=logcard><h3>Ônibus e horários de visita</h3><p class=d>A lista vale em todos os dias. A grade de uma data, quando existir, substitui a lista só naquele dia. O link público só oferece horários livres: cada visita precisa caber inteira sem cruzar outra reserva, do início ao fim real dela (pode encostar: uma termina 14:30, a outra começa 14:30). A supervisão consegue agendar em horário ocupado, com aviso de conflito em destaque. O link público não mostra equipe, status nem pós-visita.</p><form id=logcfg><label>Endereço do Sesc<input name=enderecoSesc value="' + esc(c.enderecoSesc) + '" placeholder="Rua, número, bairro, Piracicaba"></label><label>Horários da visita (um por linha)<textarea name=horarios rows=4>' + esc(c.horarios.join('\n')) + '</textarea></label><label>Duração padrão da mediação (min)<input name=durPadrao type=number min=20 max=240 value="' + c.durPadrao + '"></label><label>Duração mínima (min)<input name=durMin type=number min=15 max=240 value="' + c.durMin + '"></label><label>Margem por trecho (min)<input name=margem type=number min=0 max=60 value="' + c.margem + '"></label><label>Lotação do ônibus<input name=lotacao type=number min=1 max=80 value="' + c.lotacao + '"></label><button class=btn>Salvar lista geral</button></form><h3 style="margin-top:16px">Grade de um dia</h3><p class=d>Muda os horários de mediação só na data escolhida. Com Repetir semanalmente e uma data em Até, a mesma grade vale para toda semana nesse dia da semana, da data escolhida até o fim. Uma visita já reservada não muda sozinha. Confira a ficha para ajustar o horário ou a logística.</p><form id=logdia><label>Data<input name=data type=date></label><label>Horários deste dia (um por linha)<textarea name=horarios rows=4></textarea></label><label class=chk><input type=checkbox name=repSem> Repetir semanalmente</label><label>Até<input name=repAte type=date></label><p class=mut data-rephint hidden></p><button class=btn data-repsave>Salvar este dia</button> <button type=button class="btn g" data-logact=limpar-dia data-repclear>Usar a lista geral neste dia</button></form><h3 style="margin-top:16px">Grade de um mês</h3><p class=d>Horários especiais de um mês inteiro (ex.: janeiro/2027 já vem com 9h, 12h estendido, 15h e 18h). Uma linha por horário, no formato <b>09:00-10:30 Mediação</b>. A grade de um dia específico continua valendo acima desta. Para voltar o mês à lista geral, use o botão abaixo.</p><form id=logmes><label>Mês<input name=mes type=month value="2027-01"></label><label>Horários do mês (um por linha)<textarea name=horarios rows=5></textarea></label><button class=btn>Salvar grade do mês</button> <button type=button class="btn g" data-logact=limpar-mes>Usar a lista geral neste mês</button></form><div id=logvisitas></div></section>';
   }
   function baseConfig(f) {
     return f._baseConfig || (API.cfg ? API.cfg() : {}) || {};
   }
   function esperaConfig(patch, base) {
     return Object.fromEntries(Object.keys(patch).map(function (k) {
-      return [k, k === 'grades' ? Object.fromEntries(Object.keys(patch.grades).map(function (d) { return [d, base.grades?.[d] ?? null]; })) : base[k] ?? null];
+      return [k, (k === 'grades' || k === 'meses') ? Object.fromEntries(Object.keys(patch[k]).map(function (d) { return [d, base[k]?.[d] ?? null]; })) : base[k] ?? null];
     }));
   }
   async function gravarCfg(patch, base) {
@@ -1278,6 +1324,27 @@
       var lid = 'mv-' + String(v.id || '').replace(/[^a-zA-Z0-9_-]/g, '') + '-' + Math.random().toString(36).slice(2, 6);
       return '<div class=it><div><b>' + esc(v.escola || 'Grupo') + '</b> <span class=tag>' + esc(v.status || '') + '</span><div class=mut>' + esc(v.transporte || '') + (v.logisticaManual ? ' · horário ajustado à mão' : '') + '</div></div><label>Início da mediação<input type=time step=60 data-movsel="' + esc(v.id) + '" value="' + esc(v.hora || '') + '" list="' + lid + '"><datalist id="' + lid + '">' + opts.map(function (h) { return '<option value="' + esc(h) + '">'; }).join('') + '</datalist></label><button type=button class="btn g" data-logact=mover data-id="' + esc(v.id) + '">Mover</button></div>';
     }).join('');
+  }
+  function textoSlotsMes(slots) {
+    return (slots || []).map(function (x) { return x.hora + (x.fim ? '-' + x.fim : '') + (x.rotulo ? ' ' + x.rotulo : ''); }).join('\n');
+  }
+  function parseSlotsMes(txt) {
+    var out = [], seen = {};
+    String(txt || '').split(/\n+/).forEach(function (linha) {
+      var m = linha.trim().match(/^(\d{1,2}[:h]\d{2})\s*(?:-|às|as)?\s*(\d{1,2}[:h]\d{2})?\s*(.*)$/i);
+      if (!m) return;
+      var hora = normHora(m[1]), fim = normHora(m[2] || '');
+      if (!hora || seen[hora]) return;
+      seen[hora] = 1;
+      out.push({ hora: hora, fim: fim && fim > hora ? fim : '', rotulo: String(m[3] || '').replace(/^[—-]\s*/, '').trim().slice(0, 160) });
+    });
+    return out.sort(function (a, b) { return a.hora.localeCompare(b.hora); });
+  }
+  function desenhaMes(mes) {
+    var f = document.getElementById('logmes');
+    if (!f || !mes) return;
+    var c = cfgAtual();
+    if (!f._baseConfig && document.activeElement !== f.elements.horarios) f.elements.horarios.value = textoSlotsMes(c.meses[mes] || []);
   }
   async function mover(id) {
     if (!supervision()) return; // Agendamentos ajusta pela ficha, com as validações já existentes.
@@ -1342,8 +1409,9 @@
       sel.innerHTML = '<option value="">' + esc(msgVazio) + '</option>';
       return;
     }
+    var diaSel = f.elements.data ? f.elements.data.value : '';
     sel.innerHTML = '<option value="">Selecione…</option>' + horas.map(function (hora) {
-      return '<option value="' + esc(hora) + '"' + (hora === atual ? ' selected' : '') + '>' + esc(hora) + '</option>';
+      return '<option value="' + esc(hora) + '"' + (hora === atual ? ' selected' : '') + '>' + esc(rotuloSlot(diaSel, hora, f._slotsServidor)) + '</option>';
     }).join('');
     if (atual && horas.indexOf(atual) >= 0) sel.value = atual;
     else if (atual) sel.value = '';
@@ -1363,7 +1431,7 @@
         var r = await window.painelLogistica({ acao: 'abrir_publico', data: dia });
         if (f._abrirDia !== pedido) return;
         f._extAtiva = !!(r && r.permanenciaEstendida === true && f.elements.data.value === dia);
-        if (r && Array.isArray(r.horarios) && r.horarios.length) horas = r.horarios;
+        if (r && Array.isArray(r.horarios) && r.horarios.length) { horas = r.horarios; f._slotsServidor = r.horarios; }
       } catch (e) {}
     }
     if (f._abrirDia !== pedido) return;
@@ -1696,6 +1764,7 @@
       f.elements.hora.dispatchEvent(new Event('change', { bubbles: true }));
     }
     if (f.id === 'logdia' && e.target.name === 'data') { delete f._baseConfig; desenhaDia(e.target.value); atualizarRepHint(f); return; }
+    if (f.id === 'logmes' && e.target.name === 'mes') { delete f._baseConfig; desenhaMes(e.target.value); return; }
     if (f.id === 'logdia' && (e.target.name === 'repSem' || e.target.name === 'repAte')) { atualizarRepHint(f); return; }
     if (f.id === 'vpub' && (e.target.name === 'data' || e.target.name === 'transporte')) {
       var bl = bloqueioDiaPublico(f.elements.data ? f.elements.data.value : '', f.elements.transporte ? f.elements.transporte.value : '');
@@ -1742,7 +1811,7 @@
       if (f.id !== 'vpub') zapEscola(f);
       else if (e.target.hasAttribute('aria-invalid')) validarContatoPublico(f);
     }
-    if (f.id === 'logcfg' || f.id === 'logdia') f._baseConfig ||= structuredClone(baseConfig(f));
+    if (f.id === 'logcfg' || f.id === 'logdia' || f.id === 'logmes') f._baseConfig ||= structuredClone(baseConfig(f));
     if (f.id === 'logcfg' || f.id === 'logmail') f.dataset.user = '1';
     if (e.target.name === 'fim' && !e.target.readOnly) e.target.dataset.user = '1';
     if (e.target.name === 'hora' && e.target.dataset && e.target.dataset.slot != null) {
@@ -1816,6 +1885,20 @@
         avisar(msg);
         desenhaDia(dia);
       } catch (err) { erroSalvarCfg(err, 'Não foi possível salvar a grade do dia.'); }
+      return;
+    }
+    if (f.id === 'logmes') {
+      e.preventDefault(); e.stopPropagation();
+      var mes = f.elements.mes.value;
+      var slots = parseSlotsMes(f.elements.horarios.value);
+      if (!/^\d{4}-\d{2}$/.test(mes)) return avisar('Escolha o mês.');
+      if (!slots.length) return avisar('Informe ao menos um horário, no formato 09:00-10:30 Mediação.');
+      try {
+        var patchMes = { meses: {} }; patchMes.meses[mes] = slots;
+        await gravarCfg(patchMes, baseConfig(f));
+        delete f._baseConfig;
+        avisar('Grade do mês salva');
+      } catch (err) { erroSalvarCfg(err, 'Não foi possível salvar a grade do mês.'); }
       return;
     }
     if (f.id === 'logkey') {
@@ -1910,6 +1993,14 @@
         if (f.elements.excecaoDispon) f.elements.excecaoDispon.checked = false;
         atualizarEnderecoManual(f);
       }
+      return;
+    }
+    if (act === 'limpar-mes') {
+      var mesF = document.getElementById('logmes');
+      var mesLimpar = mesF && mesF.elements.mes.value;
+      if (!mesLimpar) return avisar('Escolha o mês.');
+      var patchLimpar = { meses: {} }; patchLimpar.meses[mesLimpar] = [];
+      gravarCfg(patchLimpar, baseConfig(mesF)).then(function () { delete mesF._baseConfig; avisar('Este mês voltou a usar a lista geral'); desenhaMes(mesLimpar); }, function (err) { erroSalvarCfg(err, 'Não foi possível atualizar o mês.'); });
       return;
     }
     if (act === 'limpar-dia') {
@@ -2066,6 +2157,8 @@
       document.querySelectorAll('form').forEach(sync);
       var dia = document.querySelector('#logdia [name=data]');
       if (dia && dia.value) desenhaDia(dia.value);
+      var mesEl = document.querySelector('#logmes [name=mes]');
+      if (mesEl && mesEl.value) desenhaMes(mesEl.value);
       pintarCal();
       carregarAviso();
       carregarAvisoInterno();
