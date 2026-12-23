@@ -57,7 +57,7 @@ assert.ok(src.includes('class="inscard-foto inscard-semfoto"'),
 assert.ok(!src.includes('class=inscard-foto inscard-semfoto'), 'classe sem aspas removida');
 assert.ok(src.includes("classList.contains('inscard-foto')") && src.includes('data-letra'),
   'imagem que falha vira bloco com a letra inicial');
-assert.match(index, /inscricao\.js\?v=15/, 'bump de versão do inscricao.js');
+assert.match(index, /inscricao\.js\?v=16/, 'bump de versão do inscricao.js');
 
 // capaMini gravada no cadastro: foto pública sem depender da sincronização
 const miniCad = 'data:image/jpeg;base64,' + 'c'.repeat(70000);
@@ -85,4 +85,21 @@ assert.ok(sql26.includes("path = 'ideias'"), 'SQL 26 busca a oficina no cadastro
 assert.ok(sql26.includes('America/Sao_Paulo'), 'SQL 26 preserva a regra de datas passadas');
 assert.ok(sql26.includes('length(ideia->>\'capaMini\') <= 120000'), 'SQL 26 respeita o limite');
 
-console.log('OK: capaMini no cadastro, mapa e SQL 26; URL preservada; card com img e fallback decente');
+// sincronização não apaga o publicado: leitura sem capa/faixa mantém o mapa anterior
+const mapaAntes = { of1: { titulo: base.titulo, capa: miniCad, sinopse: 'Sinopse publicada.', faixa: 'A partir de 8 anos', local: 'Área do Educativo' } };
+const r3 = norm(ctx.sincronizarSessoes([], [{ ...base, capa: grande, idade: '', classif: 'Não informado' }], '2026-12-20', mapaAntes));
+assert.equal(r3.oficinas.of1.capa, miniCad, 'capa anterior preservada quando a leitura vem sem miniatura');
+assert.equal(r3.oficinas.of1.sinopse, 'Sinopse publicada.', 'sinopse anterior preservada');
+assert.equal(r3.oficinas.of1.faixa, 'A partir de 8 anos', 'faixa anterior preservada');
+// leitura parcial (lista sem as oficinas vinculadas) não sincroniza nem apaga
+assert.ok(src.includes('Leitura parcial não pode apagar o formulário'), 'guarda contra lista parcial na sincronização');
+// geração de miniatura que falha não apaga a capaMini anterior no cadastro
+assert.ok(index.includes('mini||undefined'), 'capaMiniPara não grava vazio por cima');
+assert.ok(index.includes('capaPrecisaMiniatura(capaNova))return undefined'), 'capa nova grande sem miniatura preserva a anterior');
+// SQL 27: RPC monta card do cadastro mesmo sem entrada no mapa
+const sql27 = await readFile(new URL('../supabase/sql/27_inscricao_capa_mapa.sql', import.meta.url), 'utf8');
+assert.ok(sql27.includes("not (oficinas ? chave)"), 'SQL 27 cobre sessão sem entrada no mapa');
+assert.ok(sql27.includes("ideia->>'capa'"), 'SQL 27 tem capa de reserva do cadastro');
+assert.ok(sql27.includes('America/Sao_Paulo'), 'SQL 27 preserva datas passadas fora');
+
+console.log('OK: capaMini no cadastro, mapa preservado na sincronização, SQL 26/27; card com img e fallback decente');

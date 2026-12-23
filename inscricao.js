@@ -331,7 +331,25 @@
     });
     var oficinas = {};
     (ideias || []).forEach(function (i) {
-      if (i && i.id && desejadas.some(function (d) { return d.ideiaId === i.id; })) oficinas[i.id] = metaOficina(i);
+      if (i && i.id && desejadas.some(function (d) { return d.ideiaId === i.id; })) {
+        var meta = metaOficina(i);
+        var anterior = (oficinasAtuais || {})[i.id];
+        /* Sincronização nunca apaga o que já estava publicado: se esta
+           leitura do cadastro veio sem capa/sinopse/faixa/local (cliente
+           com dados velhos ou miniatura que não gerou), mantém o valor
+           anterior do mapa em vez de gravar vazio por cima. */
+        if (anterior) ['capa', 'sinopse', 'faixa', 'local'].forEach(function (k) {
+          if (!meta[k] && anterior[k]) meta[k] = anterior[k];
+        });
+        oficinas[i.id] = meta;
+      }
+    });
+    /* Oficina com sessão mantida mas fora da lista lida (leitura parcial)
+       não perde o card: a entrada anterior do mapa continua valendo. */
+    resultado.forEach(function (s) {
+      if (s && s.ideiaId && !oficinas[s.ideiaId] && (oficinasAtuais || {})[s.ideiaId]) {
+        oficinas[s.ideiaId] = oficinasAtuais[s.ideiaId];
+      }
     });
     return {
       sessoes: resultado, oficinas: oficinas, entrou: entrou, saiu: saiu, adotou: adotou, duplicadas: duplicadas,
@@ -894,6 +912,13 @@
     var agora = new Date();
     var hoje = agora.getFullYear() + '-' + String(agora.getMonth() + 1).padStart(2, '0') + '-' + String(agora.getDate()).padStart(2, '0');
     var lista = ideias || (API.ideias ? API.ideias() : []);
+    /* Leitura parcial não pode apagar o formulário: lista vazia, ou sem
+       nenhuma das oficinas já vinculadas, é sinal de cadastro ainda não
+       carregado — sincronizar assim removeria sessões e fotos publicadas. */
+    var vinculadas = {};
+    (cfg.sessoes || []).forEach(function (s) { if (s && s.ideiaId) vinculadas[s.ideiaId] = true; });
+    if (Object.keys(vinculadas).length &&
+        !(lista || []).some(function (i) { return i && vinculadas[i.id]; })) return null;
     var idsComInscricao = (API.lista ? API.lista() : [])
       .filter(function (i) { return i && i.sessao && i.status !== 'cancelada'; })
       .map(function (i) { return i.sessao; });
