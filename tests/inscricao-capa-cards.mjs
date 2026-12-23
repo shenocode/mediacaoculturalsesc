@@ -57,7 +57,7 @@ assert.ok(src.includes('class="inscard-foto inscard-semfoto"'),
 assert.ok(!src.includes('class=inscard-foto inscard-semfoto'), 'classe sem aspas removida');
 assert.ok(src.includes("classList.contains('inscard-foto')") && src.includes('data-letra'),
   'imagem que falha vira bloco com a letra inicial');
-assert.match(index, /inscricao\.js\?v=16/, 'bump de versão do inscricao.js');
+assert.match(index, /inscricao\.js\?v=17/, 'bump de versão do inscricao.js');
 
 // capaMini gravada no cadastro: foto pública sem depender da sincronização
 const miniCad = 'data:image/jpeg;base64,' + 'c'.repeat(70000);
@@ -103,3 +103,13 @@ assert.ok(sql27.includes("ideia->>'capa'"), 'SQL 27 tem capa de reserva do cadas
 assert.ok(sql27.includes('America/Sao_Paulo'), 'SQL 27 preserva datas passadas fora');
 
 console.log('OK: capaMini no cadastro, mapa preservado na sincronização, SQL 26/27; card com img e fallback decente');
+
+// meses visíveis no público: padrão só janeiro/2027, fevereiro reativável na configuração
+const sql28 = await readFile(new URL('../supabase/sql/28_inscricao_meses_publicos.sql', import.meta.url), 'utf8');
+assert.ok(sql28.includes('mesesPublicos') && sql28.includes('2027-01'), 'SQL 28 filtra meses com padrão janeiro');
+assert.ok(sql28.includes("not (oficinas ? chave)"), 'SQL 28 preserva a capa de reserva da 27');
+assert.ok(src.includes("MESES_PUBLICOS_PADRAO = ['2027-01']"), 'padrão só janeiro no cliente');
+assert.ok(src.includes('Meses visíveis no formulário público'), 'configuração de meses na supervisão');
+assert.ok(src.includes('sessoesDosMesesPublicos(sessoesFuturas'), 'público filtra sessões pelos meses visíveis');
+assert.match(index, /inscricao\.js\?v=17/, 'bump v17');
+console.log('OK: meses públicos padrão janeiro/2027, fevereiro reativável');

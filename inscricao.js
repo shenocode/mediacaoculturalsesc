@@ -93,6 +93,7 @@
       whats: digitos((c && c.whats) || '19976030128') || '19976030128',
       banner: (c && c.banner) || '',
       sessoes: (c && Array.isArray(c.sessoes)) ? c.sessoes : [],
+      mesesPublicos: mesesPublicosCfg(c),
       removidas: (c && Array.isArray(c.removidas)) ? c.removidas : [],
       perguntas: (c && Array.isArray(c.perguntas)) ? c.perguntas : []
     };
@@ -275,6 +276,25 @@
   function mesVisivel(mes, selecionados) {
     if (!selecionados || !selecionados.length) return true;
     return selecionados.indexOf(mes) >= 0;
+  }
+  /* Meses visíveis no formulário público: por enquanto só janeiro/2027.
+     A supervisão marca outros meses na configuração (ex.: fevereiro)
+     quando quiser abrir, sem novo deploy. Configuração ausente/inválida
+     cai no padrão janeiro — nunca mostra tudo por acidente. */
+  var MESES_PUBLICOS_PADRAO = ['2027-01'];
+  function mesesPublicosCfg(c) {
+    var lista = c && Array.isArray(c.mesesPublicos) ? c.mesesPublicos : null;
+    if (!lista) return MESES_PUBLICOS_PADRAO.slice();
+    var ok = lista.filter(function (m, ix) {
+      return /^\d{4}-\d{2}$/.test(m || '') && lista.indexOf(m) === ix;
+    }).sort();
+    return ok.length ? ok : MESES_PUBLICOS_PADRAO.slice();
+  }
+  function sessoesDosMesesPublicos(lista, meses) {
+    var visiveis = mesesPublicosCfg({ mesesPublicos: meses });
+    return (lista || []).filter(function (x) {
+      return x && visiveis.indexOf(String(x.data || '').slice(0, 7)) >= 0;
+    });
   }
   function sincronizarSessoes(atuais, ideias, hoje, oficinasAtuais, idsComInscricao, removidas) {
     var tiradas = {};
@@ -640,7 +660,7 @@
       var ag = new Date();
       var hj = ag.getFullYear() + '-' + String(ag.getMonth() + 1).padStart(2, '0') + '-' + String(ag.getDate()).padStart(2, '0');
       var hr = String(ag.getHours()).padStart(2, '0') + ':' + String(ag.getMinutes()).padStart(2, '0');
-      PUB.sessoes = sessoesFuturas(PUB.sessoes, hj, hr);
+      PUB.sessoes = sessoesDosMesesPublicos(sessoesFuturas(PUB.sessoes, hj, hr), PUB.mesesPublicos);
     }
     pintarPublico();
   }
@@ -962,6 +982,13 @@
     var c = cfgBase();
     if (REMOVIDAS == null) REMOVIDAS = c.removidas.slice();
     var url = linkPublico();
+    var mesesCfg = [];
+    c.sessoes.forEach(function (x) {
+      var mk = String((x && x.data) || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(mk) && mesesCfg.indexOf(mk) < 0) mesesCfg.push(mk);
+    });
+    c.mesesPublicos.forEach(function (mk) { if (mesesCfg.indexOf(mk) < 0) mesesCfg.push(mk); });
+    mesesCfg.sort();
     el.innerHTML = '<section class=card><h3>Formulário público</h3><p class=d>O botão abaixo abre o formulário que a pessoa preenche. Nome, e-mail, idade, WhatsApp, acompanhantes e a escolha de um dia e um horário ficam fixos. O tema da oficina aparece na escolha do dia e ao lado do horário, quando este campo está preenchido. As inscrições caem na tabela desta página. O e-mail abaixo fica registrado para a supervisão; a pessoa que se inscreve não recebe e-mail, ela vê a confirmação na tela e salva o comprovante.</p><p><a class="btn" href="' + esc(url) + '" target=_blank rel=noopener style="text-decoration:none;display:inline-block">Ir para o formulário</a></p><p><button type=button class="btn g" data-insact=copiar>Copiar link</button></p>' +
       '<h3 class=inssecao>Configuração das inscrições das oficinas</h3><form id=inscfg><label class=chk style="grid-column:1/-1"><input name=aberta type=checkbox' + (c.aberta ? ' checked' : '') + '> Inscrições abertas</label>' +
       '<label>E-mail que recebe o registro da supervisão<input name=email type=email value="' + esc(c.email) + '"></label>' +
@@ -970,6 +997,7 @@
       '<label>Linha de apoio<input name=subtitulo value="' + esc(c.subtitulo) + '"></label>' +
       '<label>Texto de abertura<textarea name=intro rows=3>' + esc(c.intro) + '</textarea></label>' +
       '<div class=insblk><b>Banner do formulário</b><p class=mut>Foto no topo. Pode enviar um arquivo ou escolher uma imagem da galeria.</p><div class=capacts><input type=file id=ins-file accept="image/*"><div class=insbts><button type=button class="btn g" data-insact=galeria>Escolher da galeria</button>' + (c.banner ? '<button type=button class="btn g" data-insact=tirar-banner>Tirar foto</button>' : '') + '</div></div><input type=hidden name=banner value="' + esc(c.banner) + '"><p class=capprev id=ins-prev' + (c.banner ? '' : ' hidden') + '>' + (c.banner ? '<img src="' + esc(c.banner) + '" alt="">' : '') + '</p></div>' +
+      '<div class=insblk><b>Meses visíveis no formulário público</b><p class=mut>Por enquanto só janeiro fica visível para o público. Marque fevereiro (ou outro mês) e salve quando quiser abrir as inscrições dele — as sessões dos meses desmarcados continuam guardadas, só não aparecem no formulário.</p>' + mesesCfg.map(function (mk) { return '<label class=chk><input type=checkbox name=mesPublico value="' + esc(mk) + '"' + (c.mesesPublicos.indexOf(mk) >= 0 ? ' checked' : '') + '> ' + esc(nomeMes(mk)) + '</label>'; }).join('') + '</div>' +
       '<div class=insblk><b>Datas e horários</b><p class=mut>A pessoa escolhe um dia e, em seguida, um horário desse dia. Vagas em branco não limitam o grupo. Para o primeiro fim de semana, indique o sábado: o painel cria os dois dias, cada um com 10h–11h30 e 14h–15h30. Para um mês inteiro, use "Criar no mês": escolha o mês, marque sábados e/ou domingos e os horários. Cada mês vira um bloco: clique no título para recolher, Duplicar copia para o mês seguinte e Editar troca o mês — as datas acompanham.</p><div class=insadd><label>Sábado<input type=date id=ins-sab></label><div class=insbts><button type=button class="btn g" data-insact=fds>Criar sábado e domingo</button><button type=button class="btn g" data-insact=mais-sessao>Incluir horário</button></div></div><div class=insadd><label>Mês<input type=month id=ins-mes></label><label class=chk><input type=checkbox id=ins-rep-sab checked> Sábados</label><label class=chk><input type=checkbox id=ins-rep-dom> Domingos</label><label class=chk><input type=checkbox id=ins-rep-h1 checked> Horário 1</label><input type=time id=ins-rep-h1i value="10:00" aria-label="início do horário 1"><input type=time id=ins-rep-h1f value="11:30" aria-label="fim do horário 1"><label class=chk><input type=checkbox id=ins-rep-h2 checked> Horário 2</label><input type=time id=ins-rep-h2i value="14:00" aria-label="início do horário 2"><input type=time id=ins-rep-h2f value="15:30" aria-label="fim do horário 2"><div class=insbts><button type=button class="btn g" data-insact=mes>Criar no mês</button></div></div><div id=ins-sessoes></div></div>' +
       '<div class=insblk><b>Perguntas extras</b><p class=mut>Estas perguntas entram no formulário e na planilha. Nome, contato, acompanhantes e horário continuam fixos.</p><div id=ins-pergs>' + c.perguntas.map(perguntaLinha).join('') + '</div><p><button type=button class="btn g" data-insact=mais-pergunta>Incluir pergunta</button></p></div>' +
       '<div class=insblk><button class=btn type=submit>Salvar formulário</button></div></form></section>' +
@@ -1032,6 +1060,8 @@
       if (!/^\d{2}:\d{2}$/.test(s.inicio) || !/^\d{2}:\d{2}$/.test(s.fim)) return avisar('Informe início e fim de cada horário.');
       if (s.fim <= s.inicio) return avisar('O fim precisa ser depois do início.');
     }
+    var mesesPublicos = Array.from(f.querySelectorAll('input[name=mesPublico]:checked')).map(function (x) { return x.value; });
+    if (!mesesPublicos.length) return avisar('Marque pelo menos um mês visível no formulário público.');
     var email = f.email.value.trim();
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return avisar('Informe um e-mail válido para a supervisão.');
     var body = {
@@ -1043,6 +1073,7 @@
       whats: digitos(f.whats.value) || '19976030128',
       banner: f.banner.value.trim(),
       sessoes: sessoes,
+      mesesPublicos: mesesPublicos,
       removidas: REMOVIDAS || [],
       oficinas: (function () {
         var atuais = (API.cfg && API.cfg() && API.cfg().oficinas) || {}, out = {};
@@ -1529,6 +1560,8 @@
     sincronizarSessoes: sincronizarSessoes,
     agruparOficinas: agruparOficinas,
     sessoesFuturas: sessoesFuturas,
+    mesesPublicosCfg: mesesPublicosCfg,
+    sessoesDosMesesPublicos: sessoesDosMesesPublicos,
     sessaoPassou: sessaoPassou,
     mesVisivel: mesVisivel,
     capaPrecisaMiniatura: capaPrecisaMiniatura,
