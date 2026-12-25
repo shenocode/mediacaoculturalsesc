@@ -39,7 +39,7 @@ assert.ok(sql29.includes("'grades','meses'"), 'SQL 29: devolve meses');
 assert.ok(sql29.includes('create or replace function public.salvar_config_agendamentos'), 'SQL 29: recria a RPC');
 
 // Bump de cache do painel e do módulo de logística.
-assert.ok(index.includes('content="202612231900"'), 'painel-build atualizado');
-assert.ok(index.includes('logistica.js?v=37'), 'logistica.js versionado');
+assert.ok(index.includes('content="202612251030"'), 'painel-build atualizado');
+assert.ok(index.includes('logistica.js?v=38'), 'logistica.js versionado');
 
 console.log('agendamento-grade-mes: OK');

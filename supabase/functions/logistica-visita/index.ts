@@ -33,6 +33,8 @@ export type Cfg = {
   lotacao: number;
   grades: Record<string, string[]>;
   meses: Record<string, SlotMes[]>;
+  tituloFormulario: string;
+  textoFormulario: string;
 };
 export type SlotMes = { hora: string; fim: string; rotulo: string };
 export type Visita = {
@@ -161,6 +163,8 @@ export function cfgDe(raw: Record<string, unknown> | null): Cfg {
     lotacao: clamp(raw?.lotacao, 1, 80, 40),
     grades,
     meses: mesesDe(raw),
+    tituloFormulario: String(raw?.tituloFormulario || '').trim().slice(0, 120),
+    textoFormulario: String(raw?.textoFormulario || '').slice(0, 8000),
   };
 }
 
@@ -1142,6 +1146,8 @@ if (Deno.env.get("LOGISTICA_SEM_SERVIDOR") !== "1") Deno.serve(async (req) => {
       margem: cfg.margem,
       lotacao: cfg.lotacao,
       formularioPublicoV2: true,
+      tituloFormulario: cfg.tituloFormulario,
+      textoFormulario: cfg.textoFormulario,
       ...(abrirPublico ? { janelaConflitoPublica: JANELA_PUBLICA_MIN } : {}),
       mapa: key.length >= 20 && !!cfg.enderecoSesc,
     });
